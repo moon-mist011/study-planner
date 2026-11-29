@@ -395,6 +395,7 @@ function removeLegacyData() {
 
 function setAuthMessage(message, isError = false) {
   if (isError) setLoader("hidden");
+  elements.authMessage.style.whiteSpace = "pre-line";
   elements.authMessage.textContent = message;
   elements.authMessage.classList.toggle("error", isError);
   elements.syncStatus.textContent = message;
