@@ -646,7 +646,7 @@ elements.retrySyncButton.addEventListener("click", () => {
   queueCloudWrite(user, firestoreStateRef, JSON.parse(JSON.stringify(state)), updatedAt);
 });
 
-elements.carryOverdueTasks.addEventListener("click", () => {
+elements.carryOverdueTasks?.addEventListener("click", () => {
   openCarryOverdueDialog();
 });
 
@@ -1010,7 +1010,6 @@ function renderTasks() {
     .filter((task) => matchesSubjectFilter("past", getTaskSubject(task)))
     .sort(compareTasksByDeadlineAndSubject);
   const overdueTasks = visibleTasks.filter((task) => task.date < today);
-  elements.carryOverdueTasks.hidden = overdueTasks.length === 0;
   elements.tasksEmpty.hidden = visibleTasks.length > 0;
   elements.tasks.innerHTML = visibleTasks.map((task) => renderTaskCard(task)).join("");
   elements.pastTasksEmpty.hidden = pastTasks.length > 0;
