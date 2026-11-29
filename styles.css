@@ -550,3 +550,7 @@ button.calendar-cell:hover { background: #f7faf6; }
 .settings-subject-list .settings-subject-row.is-dragging { position: relative; z-index: 2; border-radius: 8px; box-shadow: 0 6px 18px rgba(23,43,32,.18); cursor: grabbing; }
 
 .unsaved-actions { flex-wrap: wrap; margin-top: 18px; }
+
+.authMessage [
+  white-space: pre-line;
+]
