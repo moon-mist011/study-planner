@@ -1011,9 +1011,6 @@ function renderTasks() {
     .sort(compareTasksByDeadlineAndSubject);
   const overdueTasks = visibleTasks.filter((task) => task.date < today);
   elements.carryOverdueTasks.hidden = overdueTasks.length === 0;
-  elements.carryOverdueTasks.textContent = overdueTasks.length
-    ? `今日に繰り越す（${overdueTasks.length}件）`
-    : "今日に繰り越す";
   elements.tasksEmpty.hidden = visibleTasks.length > 0;
   elements.tasks.innerHTML = visibleTasks.map((task) => renderTaskCard(task)).join("");
   elements.pastTasksEmpty.hidden = pastTasks.length > 0;
