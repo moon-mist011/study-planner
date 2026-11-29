@@ -764,8 +764,8 @@ function renderPeriodOptions(selectedValue) {
 function settingsSubjectRow(subject = "", originalSubject = "") {
   return `<div class="settings-subject-row" data-original-subject="${escapeHtml(originalSubject)}">
     <input type="text" name="subject" value="${escapeHtml(subject)}" maxlength="${MAX_SUBJECT_LENGTH}" aria-label="科目名" required />
-    <button class="text-button icon-action" type="button" data-move-setting-subject="-1" aria-label="科目を上へ移動" title="上へ">↑</button>
-    <button class="text-button icon-action" type="button" data-move-setting-subject="1" aria-label="科目を下へ移動" title="下へ">↓</button>
+    <button class="text-button icon-action" type="button" data-move-setting-subject="-1" aria-label="科目を上へ移動" title="上へ">${ICONS.arrowUp}</button>
+    <button class="text-button icon-action" type="button" data-move-setting-subject="1" aria-label="科目を下へ移動" title="下へ">${ICONS.arrowDown}</button>
     <button class="text-button icon-action delete-button" type="button" data-remove-setting-subject aria-label="${subject ? `${escapeHtml(subject)}を削除` : "科目を削除"}" title="削除">${ICONS.trash}</button>
   </div>`;
 }

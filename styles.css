@@ -534,3 +534,19 @@ button.calendar-cell:hover { background: #f7faf6; }
   .auth-loader-ring { animation-duration: 2s; transition: none; }
   .auth-loader.is-done .auth-loader-check { transition: none; }
 }
+
+.subject-edit-toggle { justify-self: end; min-height: 32px; font-size: 13px; }
+.settings-subject-list { gap: 0; max-height: none; overflow: visible; border: 1px solid var(--line); border-radius: 14px; background: white; }
+.settings-subject-list .settings-subject-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 14px; background: white; }
+.settings-subject-list .settings-subject-row + .settings-subject-row { border-top: 1px solid var(--line); }
+.settings-subject-row:first-child { border-radius: 13px 13px 0 0; }
+.settings-subject-row:last-child { border-radius: 0 0 13px 13px; }
+.settings-subject-row input { flex: 1; min-width: 0; padding: 10px 0; border: 0; color: var(--ink); background: transparent; font-size: 16px; }
+.subject-delete, .subject-drag { display: none; flex: 0 0 auto; place-items: center; padding: 0; border: 0; }
+.is-editing .subject-delete, .is-editing .subject-drag { display: grid; }
+.subject-delete { width: 24px; height: 24px; border-radius: 50%; color: white; background: #eb544d; }
+.subject-delete .ui-icon { stroke-width: 3; }
+.subject-drag { width: 32px; height: 44px; color: #a0aaa3; background: transparent; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.settings-subject-list .settings-subject-row.is-dragging { position: relative; z-index: 2; border-radius: 8px; box-shadow: 0 6px 18px rgba(23,43,32,.18); cursor: grabbing; }
+
+.unsaved-actions { flex-wrap: wrap; margin-top: 18px; }

@@ -19,6 +19,11 @@ const ICONS = {
   back: svgIcon('<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'),
   copy: svgIcon('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>'),
   check: svgIcon('<path d="M5 12.5l4.5 4.5L19 7"/>'),
+  arrowRight: svgIcon('<path d="M5 12h14M13 6l6 6-6 6"/>'),
+  arrowUp: svgIcon('<path d="M12 19V5M6 11l6-6 6 6"/>'),
+  arrowDown: svgIcon('<path d="M12 5v14M6 13l6 6 6-6"/>'),
+  minus: svgIcon('<path d="M6 12h12"/>'),
+  drag: svgIcon('<path d="M4 7h16M4 12h16M4 17h16"/>'),
 };
 
 const elements = {
@@ -942,10 +947,9 @@ function renderPeriodOptions(selectedValue) {
 
 function settingsSubjectRow(subject = "", originalSubject = "") {
   return `<div class="settings-subject-row" data-original-subject="${escapeHtml(originalSubject)}">
+    <button class="subject-delete" type="button" data-remove-setting-subject aria-label="${escapeHtml(subject || "科目")}を削除">${ICONS.minus}</button>
     <input type="text" name="subject" value="${escapeHtml(subject)}" maxlength="${MAX_SUBJECT_LENGTH}" aria-label="科目名" required />
-    <button class="text-button icon-action" type="button" data-move-setting-subject="-1" aria-label="科目を上へ移動" title="上へ">↑</button>
-    <button class="text-button icon-action" type="button" data-move-setting-subject="1" aria-label="科目を下へ移動" title="下へ">↓</button>
-    <button class="text-button icon-action delete-button" type="button" data-remove-setting-subject aria-label="${subject ? `${escapeHtml(subject)}を削除` : "科目を削除"}" title="削除">${ICONS.trash}</button>
+    <button class="subject-drag" type="button" data-drag-subject aria-label="${escapeHtml(subject || "科目")}を並べ替え（上下キーでも移動できます）">${ICONS.drag}</button>
   </div>`;
 }
 
@@ -957,14 +961,12 @@ function renderSettingsForm() {
     .join("");
   form.querySelector("[data-add-setting-subject]").disabled = state.settings.subjects.length >= MAX_SUBJECTS;
   updateSettingsSubjectMoveButtons();
+  setSubjectEditMode(false);
+  settingsSnapshot = getSettingsSnapshot();
 }
 
 function updateSettingsSubjectMoveButtons() {
-  const rows = [...elements.settingsSubjects.querySelectorAll(".settings-subject-row")];
-  rows.forEach((row, index) => {
-    row.querySelector('[data-move-setting-subject="-1"]').disabled = index === 0;
-    row.querySelector('[data-move-setting-subject="1"]').disabled = index === rows.length - 1;
-  });
+  // 並べ替えはドラッグで行う
 }
 
 function getTaskSubjectOrder(task) {
@@ -3943,3 +3945,144 @@ document.addEventListener("toggle", (event) => {
   if (group.open) openPastGroups.add(group.dataset.pastGroup);
   else openPastGroups.delete(group.dataset.pastGroup);
 }, true);
+
+// メニューの矢印をアイコンにする
+elements.menuDialog.querySelectorAll(".menu-item").forEach((item) => {
+  item.innerHTML = item.innerHTML.replace("→", ICONS.arrowRight);
+});
+
+// ===== 科目の編集モード =====
+const subjectEditButton = document.createElement("button");
+subjectEditButton.type = "button";
+subjectEditButton.className = "text-button subject-edit-toggle";
+elements.settingsSubjects.before(subjectEditButton);
+
+function setSubjectEditMode(editing) {
+  elements.settingsSubjects.classList.toggle("is-editing", editing);
+  elements.settingsSubjects.querySelectorAll('input[name="subject"]')
+    .forEach((input) => { input.readOnly = editing; });
+  subjectEditButton.textContent = editing ? "完了" : "編集";
+  subjectEditButton.setAttribute("aria-pressed", String(editing));
+}
+setSubjectEditMode(false);
+
+subjectEditButton.addEventListener("click", () => {
+  setSubjectEditMode(!elements.settingsSubjects.classList.contains("is-editing"));
+});
+
+// 科目を追加するときは、名前を入力できる通常表示に戻す
+elements.settingsDialog.querySelector("[data-add-setting-subject]")
+  .addEventListener("click", () => setSubjectEditMode(false));
+
+let subjectDrag = null;
+
+elements.settingsSubjects.addEventListener("pointerdown", (event) => {
+  const handle = event.target.closest("[data-drag-subject]");
+  if (!handle || subjectDrag || event.button !== 0) return;
+  event.preventDefault();
+  const row = handle.closest(".settings-subject-row");
+  subjectDrag = { row, pointerId: event.pointerId, startY: event.clientY };
+  handle.setPointerCapture(event.pointerId);
+  row.classList.add("is-dragging");
+});
+
+document.addEventListener("pointermove", (event) => {
+  if (!subjectDrag || event.pointerId !== subjectDrag.pointerId) return;
+  const { row } = subjectDrag;
+  // 画面の端では自動でスクロールする（指を動かしている間）
+  const direction = event.clientY < 100 ? -1 : event.clientY > window.innerHeight - 100 ? 1 : 0;
+  if (direction) {
+    const before = window.scrollY;
+    window.scrollBy({ top: direction * 8, behavior: "instant" });
+    subjectDrag.startY -= window.scrollY - before;
+  }
+  // 掴んでいる行は残し、隣の行を入れ替える
+  let next = row.nextElementSibling;
+  while (next && event.clientY - subjectDrag.startY > next.offsetHeight / 2) {
+    subjectDrag.startY += next.offsetHeight;
+    row.before(next);
+    next = row.nextElementSibling;
+  }
+  let previous = row.previousElementSibling;
+  while (previous && event.clientY - subjectDrag.startY < -previous.offsetHeight / 2) {
+    subjectDrag.startY -= previous.offsetHeight;
+    row.after(previous);
+    previous = row.previousElementSibling;
+  }
+  row.style.transform = `translateY(${event.clientY - subjectDrag.startY}px)`;
+});
+
+function endSubjectDrag(event) {
+  if (!subjectDrag || event.pointerId !== subjectDrag.pointerId) return;
+  subjectDrag.row.style.transform = "";
+  subjectDrag.row.classList.remove("is-dragging");
+  subjectDrag = null;
+}
+document.addEventListener("pointerup", endSubjectDrag);
+document.addEventListener("pointercancel", endSubjectDrag);
+
+elements.settingsSubjects.addEventListener("keydown", (event) => {
+  const handle = event.target.closest("[data-drag-subject]");
+  if (!handle || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+  event.preventDefault();
+  const row = handle.closest(".settings-subject-row");
+  if (event.key === "ArrowUp" && row.previousElementSibling) row.after(row.previousElementSibling);
+  if (event.key === "ArrowDown" && row.nextElementSibling) row.before(row.nextElementSibling);
+});
+
+// ===== 設定の未保存確認 =====
+let settingsSnapshot = "";
+let settingsDestination = null;
+
+function getSettingsSnapshot() {
+  const form = elements.settingsDialog.querySelector("form");
+  return JSON.stringify({
+    periodCount: form.elements.periodCount.value,
+    subjects: [...elements.settingsSubjects.querySelectorAll(".settings-subject-row")]
+      .map((row) => [row.dataset.originalSubject, row.querySelector('[name="subject"]').value]),
+  });
+}
+
+const unsavedDialog = document.createElement("dialog");
+unsavedDialog.className = "modal";
+unsavedDialog.innerHTML = `
+  <div class="modal-heading"><h2>変更が保存されていません</h2></div>
+  <p>設定の変更を保存しますか？</p>
+  <div class="modal-actions unsaved-actions">
+    <button class="button button-quiet" type="button" data-unsaved="cancel">キャンセル</button>
+    <button class="button button-quiet" type="button" data-unsaved="discard">保存しない</button>
+    <button class="button button-primary" type="button" data-unsaved="save">保存する</button>
+  </div>`;
+document.body.append(unsavedDialog);
+
+// 画面が切り替わる前に確認するため、captureで受け取る
+document.addEventListener("click", (event) => {
+  const destination = event.target.closest(
+    "[data-settings-home], [data-menu-home], [data-menu-calendar], [data-menu-record], [data-menu-settings], [data-calendar-home], .brand",
+  );
+  if (!destination || elements.settingsView.hidden
+    || getSettingsSnapshot() === settingsSnapshot) return;
+  event.preventDefault();
+  event.stopPropagation();
+  closeMenuDialog();
+  settingsDestination = destination;
+  unsavedDialog.showModal();
+}, true);
+
+unsavedDialog.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-unsaved]");
+  if (!button) return;
+  const choice = button.dataset.unsaved;
+  const destination = settingsDestination;
+  settingsDestination = null;
+  unsavedDialog.close();
+  if (choice === "cancel" || !destination) return;
+  if (choice === "save") {
+    elements.settingsDialog.querySelector("form").requestSubmit();
+    // 保存に成功すると設定画面が閉じる
+    if (!elements.settingsView.hidden) return;
+  } else {
+    settingsSnapshot = getSettingsSnapshot();
+  }
+  destination.click(); // 選んでいた画面へ移動
+});
