@@ -551,6 +551,6 @@ button.calendar-cell:hover { background: #f7faf6; }
 
 .unsaved-actions { flex-wrap: wrap; margin-top: 18px; }
 
-.authMessage [
+.authMessage {
   white-space: pre-line;
-]
+}
