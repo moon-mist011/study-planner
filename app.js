@@ -9,6 +9,17 @@ const DEFAULT_PERIOD_COUNT = 5;
 const MAX_SUBJECTS = 30;
 const MAX_SUBJECT_LENGTH = 40;
 const MAX_PERIOD_COUNT = 20;
+function svgIcon(paths) {
+  return `<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${paths}</svg>`;
+}
+
+const ICONS = {
+  edit: svgIcon('<path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1Z"/><path d="M14.5 6.5l3 3"/>'),
+  trash: svgIcon('<path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/>'),
+  back: svgIcon('<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'),
+  copy: svgIcon('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>'),
+  check: svgIcon('<path d="M5 12.5l4.5 4.5L19 7"/>'),
+};
 
 const elements = {
   authScreen: document.querySelector("#auth-screen"),
@@ -378,6 +389,7 @@ function removeLegacyData() {
 }
 
 function setAuthMessage(message, isError = false) {
+  if (isError) setLoader("hidden");
   elements.authMessage.textContent = message;
   elements.authMessage.classList.toggle("error", isError);
   elements.syncStatus.textContent = message;
@@ -402,6 +414,20 @@ function setAuthenticatedView(isReady) {
     button.disabled = !firebaseAuth || Boolean(currentUser);
   });
   elements.retryButton.hidden = !currentUser || isReady;
+}
+const authLoader = document.createElement("div");
+authLoader.className = "auth-loader";
+authLoader.setAttribute("aria-hidden", "true");
+authLoader.innerHTML = `<svg viewBox="0 0 48 48">
+  <circle class="auth-loader-track" cx="24" cy="24" r="20" />
+  <circle class="auth-loader-ring" cx="24" cy="24" r="20" pathLength="100" />
+  <path class="auth-loader-check" d="M15 24.5l6 6L33.5 18" pathLength="100" />
+</svg>`;
+elements.authMessage.before(authLoader);
+
+function setLoader(status) {
+  authLoader.hidden = status === "hidden";
+  authLoader.classList.toggle("is-done", status === "done");
 }
 
 function isFirebaseConfigured() {
@@ -432,6 +458,7 @@ async function loadUserState(user) {
   firestoreStateRef = null;
   state = emptyState();
   setAuthenticatedView(false);
+  setLoader("loading");
   setAuthMessage("アカウントのデータを読み込んでいます。");
   try {
     const stateRef = firestoreApi.doc(firestoreDb, "users", user.uid, "planner", "state");
@@ -507,9 +534,16 @@ async function loadUserState(user) {
     });
     if (generation !== authLoadGeneration) return;
     setAuthenticatedView(false);
+    setLoader("hidden");
     setAuthMessage(`${getAccountLoadErrorMessage(error)} [処理: ${loadStage}]`, true);
     return;
   }
+  if (generation !== authLoadGeneration) return;
+  setLoader("done");
+  elements.retryButton.hidden = true;
+  setAuthMessage("読み込みが完了しました。");
+  await new Promise((resolve) => setTimeout(resolve, 900));
+  // 待っている間にログアウトなどがあれば中止する
   if (generation !== authLoadGeneration) return;
   setAuthenticatedView(true);
   setAuthMessage("同期済み");
@@ -543,6 +577,7 @@ async function initializeAuth() {
       if (user) {
         loadUserState(user);
       } else {
+        setLoader("hidden");
         authLoadGeneration += 1;
         currentUser = null;
         firestoreStateRef = null;
@@ -910,7 +945,7 @@ function settingsSubjectRow(subject = "", originalSubject = "") {
     <input type="text" name="subject" value="${escapeHtml(subject)}" maxlength="${MAX_SUBJECT_LENGTH}" aria-label="科目名" required />
     <button class="text-button icon-action" type="button" data-move-setting-subject="-1" aria-label="科目を上へ移動" title="上へ">↑</button>
     <button class="text-button icon-action" type="button" data-move-setting-subject="1" aria-label="科目を下へ移動" title="下へ">↓</button>
-    <button class="text-button icon-action delete-button" type="button" data-remove-setting-subject aria-label="${subject ? `${escapeHtml(subject)}を削除` : "科目を削除"}" title="削除">🗑️</button>
+    <button class="text-button icon-action delete-button" type="button" data-remove-setting-subject aria-label="${subject ? `${escapeHtml(subject)}を削除` : "科目を削除"}" title="削除">${ICONS.trash}</button>
   </div>`;
 }
 
@@ -990,7 +1025,7 @@ function renderTaskCard(task) {
   const subject = pool?.subject || task.subject || "科目未設定";
   const canReturn = task.status !== "closed" && canReturnTaskToPool(task);
   const returnButton = canReturn
-    ? `<button class="text-button icon-action" type="button" data-return-task="${escapeHtml(task.id)}" aria-label="週間プールへ戻す" title="${hasTaskProgress(task) ? "実績や勉強記録があるToDoは戻せません" : "週間プールへ戻す"}"${hasTaskProgress(task) ? " disabled" : ""}>↩️</button>`
+    ? `<button class="text-button icon-action" type="button" data-return-task="${escapeHtml(task.id)}" aria-label="週間プールへ戻す" title="${hasTaskProgress(task) ? "実績や勉強記録があるToDoは戻せません" : "週間プールへ戻す"}"${hasTaskProgress(task) ? " disabled" : ""}>${ICONS.back}</button>`
     : "";
   const completeLabel = task.completed ? "記録済み" : "実績を記録";
   const isToday = task.date === today;
@@ -1025,7 +1060,7 @@ function renderTaskCard(task) {
     : "";
   const taskActions = task.status === "closed"
     ? carryButtons
-    : `<button class="text-button icon-action" type="button" data-edit-task="${escapeHtml(task.id)}" aria-label="タスクを編集" title="編集">✏️</button>${carryButtons}${task.completed ? "" : `${achieved ? `<button class="task-complete" type="button" data-mark-task-complete="${escapeHtml(task.id)}">✅ 完了</button>` : ""}<button class="task-complete" type="button" data-complete-task="${escapeHtml(task.id)}">${completeLabel}</button>`}`;
+    : `<button class="text-button icon-action" type="button" data-edit-task="${escapeHtml(task.id)}" aria-label="タスクを編集" title="編集">${ICONS.edit}</button>${carryButtons}${task.completed ? "" : `${achieved ? `<button class="task-complete" type="button" data-mark-task-complete="${escapeHtml(task.id)}">${ICONS.check} 完了</button>` : ""}<button class="task-complete" type="button" data-complete-task="${escapeHtml(task.id)}">${completeLabel}</button>`}`;
   return `<article class="task-card${task.completed ? " done" : ""}${isPast && !task.completed && task.status !== "closed" ? " past-uncompleted" : ""}">
     <div class="task-card-summary">
       <div class="task-main">
@@ -1194,7 +1229,7 @@ function renderEventCard(event, isInFutureList = false, subjectSection = "events
       <div class="card-top"><div><button class="card-title detail-title" type="button" data-event-details="${escapeHtml(event.id)}" aria-label="${escapeHtml(event.title)}の詳細を表示">${escapeHtml(event.title)}</button><p class="card-subtitle">${eventDates}</p></div>
         <span class="badge">${typeLabel}</span>
       </div>
-      <div class="event-actions">${visibilityActions}<button class="text-button icon-action" type="button" data-edit-event="${escapeHtml(event.id)}" aria-label="イベントを編集" title="編集">✏️</button><button class="text-button icon-action delete-button" type="button" data-delete-event="${escapeHtml(event.id)}" aria-label="イベントを削除" title="削除">🗑️</button><button class="button button-secondary button-small" type="button" data-add-goal="${escapeHtml(event.id)}">＋ 長期計画を追加</button></div>
+      <div class="event-actions">${visibilityActions}<button class="text-button icon-action" type="button" data-edit-event="${escapeHtml(event.id)}" aria-label="イベントを編集" title="編集">${ICONS.edit}</button><button class="text-button icon-action delete-button" type="button" data-delete-event="${escapeHtml(event.id)}" aria-label="イベントを削除" title="削除">${ICONS.trash}</button><button class="button button-secondary button-small" type="button" data-add-goal="${escapeHtml(event.id)}">＋ 長期計画を追加</button></div>
     </div>
     <div class="event-goals">${eventGoals.length
       ? eventGoals.map((goal) => renderGoalCard(goal)).join("")
@@ -1228,7 +1263,7 @@ function renderGoalCard(goal) {
     : `<button class="text-button" type="button" data-add-pool="${escapeHtml(goal.id)}">＋ 週間プールに追加</button>`;
   return `<article class="goal-card">
     <div class="card-top"><div><button class="card-title detail-title" type="button" data-goal-details="${escapeHtml(goal.id)}" aria-label="${escapeHtml(goal.title)}の詳細を表示">${escapeHtml(goal.title)}</button><p class="card-subtitle">${escapeHtml(goal.subject || "科目未設定")} ・ ${escapeHtml(goal.total)} ${escapeHtml(goal.unit)} × ${escapeHtml(goal.laps)}周</p><p class="card-subtitle goal-date-meta">${escapeHtml(deadline)}${submissionDate ? ` ・ ${escapeHtml(submissionDate)}` : ""}</p></div>
-      <div class="goal-actions"><span class="badge${percent === 100 ? " complete" : ""}">${status}</span><button class="text-button icon-action" type="button" data-edit-goal="${escapeHtml(goal.id)}" aria-label="長期計画を編集" title="編集">✏️</button><button class="text-button icon-action delete-button" type="button" data-delete-goal="${escapeHtml(goal.id)}" aria-label="長期計画を削除" title="削除">🗑️</button></div>
+      <div class="goal-actions"><span class="badge${percent === 100 ? " complete" : ""}">${status}</span><button class="text-button icon-action" type="button" data-edit-goal="${escapeHtml(goal.id)}" aria-label="長期計画を編集" title="編集">${ICONS.edit}</button><button class="text-button icon-action delete-button" type="button" data-delete-goal="${escapeHtml(goal.id)}" aria-label="長期計画を削除" title="削除">${ICONS.trash}</button></div>
     </div>
     <div class="progress-track" role="progressbar" aria-label="${escapeHtml(goal.title)}の進捗" aria-valuenow="${percent}" aria-valuemin="0" aria-valuemax="100"><div class="progress-fill" style="width:${percent}%"></div></div>
     <div class="progress-meta"><span>${completed} / ${total} ${escapeHtml(goal.unit)}</span><span>${percent}%</span></div>
@@ -1266,12 +1301,12 @@ function renderQuizzes() {
       ? ""
       : `<button class="text-button" type="button" data-add-schedule-pool="${escapeHtml(quiz.sourceGoalId || quiz.id)}" data-schedule-source="${quiz.sourceGoalId ? "goal" : "quiz"}">週間プールへ</button>`;
     const actions = quiz.sourceGoalId
-      ? `${poolButton}<button class="text-button icon-action" type="button" data-edit-goal="${escapeHtml(quiz.sourceGoalId)}" aria-label="長期計画を編集" title="編集">✏️</button>`
-      : `<button class="text-button icon-action" type="button" data-edit-quiz="${escapeHtml(quiz.id)}" aria-label="予定を編集" title="編集">✏️</button>
+      ? `${poolButton}<button class="text-button icon-action" type="button" data-edit-goal="${escapeHtml(quiz.sourceGoalId)}" aria-label="長期計画を編集" title="編集">${ICONS.edit}</button>`
+      : `<button class="text-button icon-action" type="button" data-edit-quiz="${escapeHtml(quiz.id)}" aria-label="予定を編集" title="編集">${ICONS.edit}</button>
          ${poolButton}
          ${completedTask || hasTodayTask ? "" : `<button class="text-button" type="button" data-add-quiz-task="${escapeHtml(quiz.id)}">今日のToDoへ</button>`}
-         <button class="text-button icon-action" type="button" data-duplicate-quiz="${escapeHtml(quiz.id)}" aria-label="予定を複製" title="複製">📑</button>
-         <button class="text-button icon-action delete-button" type="button" data-delete-quiz="${escapeHtml(quiz.id)}" aria-label="予定を削除" title="削除">🗑️</button>`;
+         <button class="text-button icon-action" type="button" data-duplicate-quiz="${escapeHtml(quiz.id)}" aria-label="予定を複製" title="複製">${ICONS.copy}</button>
+         <button class="text-button icon-action delete-button" type="button" data-delete-quiz="${escapeHtml(quiz.id)}" aria-label="予定を削除" title="削除">${ICONS.trash}</button>`;
     return `<article class="quiz-card${completedTask ? " completed" : ""}">
       <div class="quiz-info">
         <button class="card-title detail-title" type="button" data-quiz-details="${escapeHtml(quiz.sourceGoalId || quiz.id)}" data-quiz-source="${quiz.sourceGoalId ? "goal" : "quiz"}" aria-label="${escapeHtml(quiz.title || "小テスト・提出物")}の詳細を表示">${escapeHtml(quiz.title || "小テスト・提出物")}</button>
@@ -1574,7 +1609,7 @@ function renderCalendarAgenda() {
     const subject = pool?.subject || task.subject || "科目未設定";
     const recordedAmount = amount > 0 ? `実績 ${amount} ${pool?.unit || task.unit || ""}` : "実績なし";
     const recording = tasks.some((item) => item.date === date && state.studyTimer?.taskId === item.id && state.studyTimer.startedAt);
-    return `<article class="calendar-study-item"><div><strong>${escapeHtml(title)}</strong><span>${escapeHtml(subject)} ・ ${escapeHtml(recordedAmount)}</span></div><div class="calendar-study-actions"><button class="text-button icon-action" type="button" data-edit-study-record="${escapeHtml(task.id)}" aria-label="${escapeHtml(title)}の勉強記録を編集" title="${recording ? "計測中は編集できません" : "編集"}"${recording ? " disabled" : ""}>✏️</button><time>${formatDuration(seconds)}</time><button class="text-button icon-action delete-button" type="button" data-delete-study-record="${escapeHtml(task.id)}" aria-label="${escapeHtml(title)}の勉強記録を削除" title="${recording ? "計測中は削除できません" : "削除"}"${recording ? " disabled" : ""}>🗑️</button></div></article>`;
+    return `<article class="calendar-study-item"><div><strong>${escapeHtml(title)}</strong><span>${escapeHtml(subject)} ・ ${escapeHtml(recordedAmount)}</span></div><div class="calendar-study-actions"><button class="text-button icon-action" type="button" data-edit-study-record="${escapeHtml(task.id)}" aria-label="${escapeHtml(title)}の勉強記録を編集" title="${recording ? "計測中は編集できません" : "編集"}"${recording ? " disabled" : ""}>${ICONS.edit}</button><time>${formatDuration(seconds)}</time><button class="text-button icon-action delete-button" type="button" data-delete-study-record="${escapeHtml(task.id)}" aria-label="${escapeHtml(title)}の勉強記録を削除" title="${recording ? "計測中は削除できません" : "削除"}"${recording ? " disabled" : ""}>${ICONS.trash}</button></div></article>`;
   }).join("");
 }
 
@@ -1672,7 +1707,7 @@ function renderPoolCard(pool) {
   const poolTasks = state.tasks.filter((task) => task.poolId === pool.id);
   const hasProgress = Number(pool.completed || 0) > 0 || poolTasks.some(hasTaskProgress);
   const returnButton = active && returnDestination
-    ? `<button class="text-button icon-action" type="button" data-return-pool="${escapeHtml(pool.id)}" aria-label="${returnDestination}へ戻す" title="${hasProgress ? "実績や勉強記録がある週間プールは戻せません" : `${returnDestination}へ戻す`}"${hasProgress ? " disabled" : ""}>↩️</button>`
+    ? `<button class="text-button icon-action" type="button" data-return-pool="${escapeHtml(pool.id)}" aria-label="${returnDestination}へ戻す" title="${hasProgress ? "実績や勉強記録がある週間プールは戻せません" : `${returnDestination}へ戻す`}"${hasProgress ? " disabled" : ""}>${ICONS.back}</button>`
     : "";
   const hasTodayTask = state.tasks.some((task) => task.date === today
     && (task.poolId === pool.id || (pool.sourceQuizId && task.quizId === pool.sourceQuizId)));
@@ -1688,7 +1723,7 @@ function renderPoolCard(pool) {
       </div>
       <div class="progress-track" role="progressbar" aria-label="${escapeHtml(pool.title)}の進捗" aria-valuenow="${percent}" aria-valuemin="0" aria-valuemax="100"><div class="progress-fill" style="width:${percent}%"></div></div>
       <div class="progress-meta"><span>${pool.completed} / ${pool.target} ${escapeHtml(pool.unit)} 完了</span><span>${percent}%</span></div>
-      <div class="card-footer"><span class="date-range">${formatDate(pool.start)} — ${formatDate(pool.end)}</span><div class="pool-actions">${returnButton}<button class="text-button icon-action" type="button" data-edit-pool="${escapeHtml(pool.id)}" aria-label="週間プールを編集" title="編集">✏️</button>${buttons}</div></div>
+      <div class="card-footer"><span class="date-range">${formatDate(pool.start)} — ${formatDate(pool.end)}</span><div class="pool-actions">${returnButton}<button class="text-button icon-action" type="button" data-edit-pool="${escapeHtml(pool.id)}" aria-label="週間プールを編集" title="編集">${ICONS.edit}</button>${buttons}</div></div>
     </article>`;
 }
 

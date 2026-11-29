@@ -514,3 +514,24 @@ button.calendar-cell:hover { background: #f7faf6; }
 .past-schedule-summary .past-list-heading { margin: 0; }
 .past-schedule-summary:hover h3 { color: var(--green); }
 .past-schedule-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 11px; padding-top: 8px; }
+
+.ui-icon { width: 18px; height: 18px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.task-complete .ui-icon { width: 14px; height: 14px; margin-right: 4px; vertical-align: -3px; }
+
+.auth-loader { width: 56px; height: 56px; margin: 20px auto 0; }
+.auth-loader svg { width: 100%; height: 100%; fill: none; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+.auth-loader-track { stroke: var(--green-pale); }
+.auth-loader-ring { stroke: var(--green); stroke-dasharray: 28 72; transform-origin: 24px 24px; animation: auth-loader-spin .9s linear infinite; transition: stroke-dasharray .4s ease; }
+.auth-loader-check { stroke: var(--green); stroke-dasharray: 100; stroke-dashoffset: 100; opacity: 0; }
+.auth-loader.is-done .auth-loader-ring { stroke-dasharray: 100 0; }
+.auth-loader.is-done .auth-loader-check { stroke-dashoffset: 0; opacity: 1; transition: stroke-dashoffset .35s ease .3s, opacity 0s linear .3s; }
+.auth-loader + .auth-message { text-align: center; }
+
+@keyframes auth-loader-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-loader-ring { animation-duration: 2s; transition: none; }
+  .auth-loader.is-done .auth-loader-check { transition: none; }
+}
