@@ -577,7 +577,8 @@ async function initializeAuth() {
     });
     firestoreApi = dbApi;
     elements.signInButtons.forEach((button) => { button.disabled = false; });
-    setAuthMessage(`Googleアカウントでログインしてください。<br>初回利用時は自動で新規登録されます。`);
+    setAuthMessage(`Googleアカウントでログインしてください。
+初回利用時は自動で新規登録されます。`);
     authApi.onAuthStateChanged(firebaseAuth, (user) => {
       if (user) {
         loadUserState(user);
@@ -590,7 +591,8 @@ async function initializeAuth() {
         legacyDataPendingMigration = false;
         elements.calendarView.hidden = true;
         setAuthenticatedView(false);
-        setAuthMessage(`Googleアカウントでログインしてください。<br>初回利用時は自動で新規登録されます。`);
+        setAuthMessage(`Googleアカウントでログインしてください。
+初回利用時は自動で新規登録されます。`);
       }
     });
   } catch (error) {
