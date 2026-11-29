@@ -174,7 +174,6 @@ h2 { margin: 0; font-size: 18px; letter-spacing: -.35px; }
 .shortfall { color: #b76a4b; font-size: 10px; font-weight: 700; }
 .empty-state { padding: 19px 12px 10px; text-align: center; color: #89958e; font-size: 11px; }
 .empty-state p { margin-bottom: 7px; }
-.empty-icon { display: block; margin-bottom: 9px; color: #a7c7af; font-size: 25px; }
 .empty-title { color: #56665d; font-size: 13px; font-weight: 600; }
 .text-link { display: inline-block; margin-top: 7px; color: var(--green); text-decoration: none; font-size: 10px; font-weight: 600; }
 .muted-empty { margin: 0; padding: 10px 0 3px; color: #9aa49e; font-size: 11px; line-height: 1.7; }
