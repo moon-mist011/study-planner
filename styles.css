@@ -599,3 +599,7 @@ button.calendar-cell:hover { background: #f7faf6; }
   line-height: 40px;
   text-align: left;
 }
+
+/* ポップアップ中は背景をスクロールさせない */
+html:has(dialog[open]) { overflow: hidden; }
+dialog[open], dialog[open] * { overscroll-behavior: contain; }

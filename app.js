@@ -4098,3 +4098,48 @@ unsavedDialog.addEventListener("click", (event) => {
   }
   destination.click(); // 選んでいた画面へ移動
 });
+
+// ===== ポップアップ中の背景スクロールを防ぐ =====
+let lockTouchX = 0;
+let lockTouchY = 0;
+
+document.addEventListener("touchstart", (event) => {
+  lockTouchX = event.touches[0].clientX;
+  lockTouchY = event.touches[0].clientY;
+}, { passive: true });
+
+document.addEventListener("touchmove", (event) => {
+  if (!document.querySelector("dialog[open]") || event.touches.length > 1) return;
+
+  const touch = event.touches[0];
+  const moveX = touch.clientX - lockTouchX;
+  const moveY = touch.clientY - lockTouchY;
+  lockTouchX = touch.clientX;
+  lockTouchY = touch.clientY;
+
+  const target = event.target instanceof Element ? event.target : event.target.parentElement;
+  const dialog = target?.closest("dialog[open]");
+  if (dialog) {
+    // 暗い背景を触った場合は、dialogの外側かどうかで判定する
+    const rect = dialog.getBoundingClientRect();
+    const inside = touch.clientX >= rect.left && touch.clientX <= rect.right
+      && touch.clientY >= rect.top && touch.clientY <= rect.bottom;
+    const horizontal = Math.abs(moveX) > Math.abs(moveY);
+    const move = horizontal ? moveX : moveY;
+
+    // 触った場所からdialogまで、スクロールできる要素を探す
+    for (let element = target; inside && element; element = element.parentElement) {
+      const style = getComputedStyle(element);
+      const overflow = horizontal ? style.overflowX : style.overflowY;
+      const position = horizontal ? element.scrollLeft : element.scrollTop;
+      const max = horizontal
+        ? element.scrollWidth - element.clientWidth
+        : element.scrollHeight - element.clientHeight;
+      const scrollable = (overflow === "auto" || overflow === "scroll"
+        || element.tagName === "TEXTAREA") && max > 1;
+      if (scrollable && ((move > 0 && position > 0) || (move < 0 && position < max - 1))) return;
+      if (element === dialog) break;
+    }
+  }
+  if (event.cancelable) event.preventDefault();
+}, { passive: false });

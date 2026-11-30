@@ -1,4 +1,4 @@
-const CACHE_NAME = "study-agile-v31";
+const CACHE_NAME = "study-agile-v32";
 const APP_FILES = ["./", "./index.html", "./styles.css", "./app.js", "./firebase-config.js", "./manifest.json", "./icon.svg"];
 
 self.addEventListener("install", (event) => {
