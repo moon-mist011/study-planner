@@ -1262,10 +1262,14 @@ function renderGoalCard(goal) {
   const poolButton = state.pools.some((pool) => pool.goalId === goal.id && pool.status === "active")
     ? ""
     : `<button class="text-button" type="button" data-add-pool="${escapeHtml(goal.id)}">＋ 週間プールに追加</button>`;
-    return `<article class="goal-card">
+      return `<article class="goal-card">
     <div class="goal-card-summary">
-      <div class="card-top"><div><button class="card-title detail-title" type="button" data-goal-details="${escapeHtml(goal.id)}" aria-label="${escapeHtml(goal.title)}の詳細を表示">${escapeHtml(goal.title)}</button><p class="card-subtitle">${escapeHtml(goal.subject || "科目未設定")} ・ ${escapeHtml(goal.total)} ${escapeHtml(goal.unit)} × ${escapeHtml(goal.laps)}周</p><p class="card-subtitle goal-date-meta">${escapeHtml(deadline)}${submissionDate ? ` ・ ${escapeHtml(submissionDate)}` : ""}</p></div>
+      <div class="card-top"><div><button class="card-title detail-title" type="button" data-goal-details="${escapeHtml(goal.id)}" aria-label="${escapeHtml(goal.title)}の詳細を表示">${escapeHtml(goal.title)}</button></div>
         <span class="badge${percent === 100 ? " complete" : ""}">${status}</span>
+      </div>
+      <div class="goal-meta-row">
+        <p class="card-subtitle">${escapeHtml(goal.subject || "科目未設定")} ・ ${escapeHtml(goal.total)} ${escapeHtml(goal.unit)} × ${escapeHtml(goal.laps)}周</p>
+        <p class="card-subtitle goal-date-meta">${escapeHtml(deadline)}${submissionDate ? ` ・ ${escapeHtml(submissionDate)}` : ""}</p>
       </div>
       <div class="progress-track" role="progressbar" aria-label="${escapeHtml(goal.title)}の進捗" aria-valuenow="${percent}" aria-valuemin="0" aria-valuemax="100"><div class="progress-fill" style="width:${percent}%"></div></div>
       <div class="progress-meta"><span>${completed} / ${total} ${escapeHtml(goal.unit)}</span><span>${percent}%</span></div>

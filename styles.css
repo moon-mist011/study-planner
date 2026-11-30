@@ -140,8 +140,9 @@ h2 { margin: 0; font-size: 18px; letter-spacing: -.35px; }
 .detail-title:hover { color: var(--green); text-decoration: underline; }
 .detail-title:focus-visible { border-radius: 3px; outline: 2px solid #75ad87; outline-offset: 3px; }
 .card-subtitle { margin: 4px 0 0; color: var(--muted); font-size: 10px; }
-.goal-date-meta { display: flex; flex-wrap: wrap; gap: 0 10px; }
-.goal-date-meta span { white-space: nowrap; }
+.goal-meta-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; margin-top: 4px; }
+.goal-meta-row .card-subtitle { margin: 0; }
+.goal-date-meta { flex: 0 0 auto; margin-left: auto; text-align: right; white-space: nowrap; }
 .badge { flex: 0 0 auto; padding: 4px 8px; color: #5b7767; background: #eff5ef; border-radius: 99px; font-size: 9px; }
 .badge.complete { color: #5a7d65; background: #eaf5ec; }
 .progress-track { height: 6px; margin: 14px 0 7px; overflow: hidden; background: #eff2ee; border-radius: 9px; }
