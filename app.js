@@ -721,7 +721,8 @@ function renderSubjectFilters() {
     const section = container.dataset.subjectFilter;
     const selected = subjectFilters.get(section) || new Set();
     const count = selected.size;
-    container.innerHTML = `<details><summary>${count ? `${count}科目選択中` : "すべての科目"}</summary>
+    const isOpen = Boolean(container.querySelector("details")?.open);
+    container.innerHTML = `<details${isOpen ? " open" : ""}><summary>${count ? `${count}科目選択中` : "すべての科目"}</summary>
       <div class="subject-filter-options">
         <label><input type="checkbox" data-subject-filter-all="${escapeHtml(section)}" ${count ? "" : "checked"} />すべて</label>
         ${subjects.map((subject) => `<label><input type="checkbox" data-subject-filter-section="${escapeHtml(section)}" value="${escapeHtml(subject)}" ${selected.has(subject) ? "checked" : ""} />${escapeHtml(subject)}</label>`).join("")}
