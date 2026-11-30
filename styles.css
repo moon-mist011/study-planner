@@ -562,3 +562,17 @@ button.calendar-cell:hover { background: #f7faf6; }
 @media (max-width: 400px) {
   .event-date-row { grid-template-columns: minmax(0, 1fr); row-gap: 12px; }
 }
+
+/* 「（任意）」を項目名と同じ行にする */
+.modal label:has(> .optional) {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-items: baseline;
+  column-gap: 4px;
+  row-gap: 7px;
+}
+
+.modal label:has(> .optional) > :is(input, select, textarea) {
+  flex: 0 0 100%;
+}
