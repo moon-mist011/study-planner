@@ -1,5 +1,16 @@
-const CACHE_NAME = "study-agile-v32";
-const APP_FILES = ["./", "./index.html", "./styles.css", "./app.js", "./firebase-config.js", "./manifest.json", "./icon.svg"];
+const CACHE_NAME = "study-agile-v33";
+const APP_FILES = [
+  "./",
+  "./index.html",
+  "./styles.css",
+  "./app.js",
+  "./firebase-config.js",
+  "./modules/analytics.js",
+  "./modules/date-utils.js",
+  "./modules/state-model.js",
+  "./manifest.json",
+  "./icon.svg",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
