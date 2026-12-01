@@ -1,5 +1,6 @@
 import { firebaseConfig } from "./firebase-config.js";
 import { initializeAnalytics } from "./modules/analytics.js";
+import { deleteFirestoreAccountData } from "./modules/account-data.js";
 import {
   addMonths,
   dateKey,
@@ -19,8 +20,10 @@ import {
   reconcileInPeriodStatuses,
 } from "./modules/state-model.js";
 import {
+  commitStudyRecordChanges,
   getStudyRecordDocuments,
   hydrateStudyRecords,
+  syncStudyRecordDocuments,
   stripStudyRecords,
 } from "./modules/study-records.js";
 
@@ -151,6 +154,7 @@ let saveQueue = Promise.resolve();
 const cloudStudyRecordsByUser = new Map();
 let legacyDataPendingMigration = false;
 let authLoadGeneration = 0;
+let accountDeletionInProgress = false;
 function createId() {
   return crypto.randomUUID();
 }
@@ -166,7 +170,7 @@ function readLocalState(key) {
 }
 
 function saveState({ deferRender = false } = {}) {
-  if (!currentUser || !firestoreStateRef) {
+  if (accountDeletionInProgress || !currentUser || !firestoreStateRef) {
     console.error("ログイン状態を確認できないため、データを保存できません。");
     return false;
   }
@@ -223,27 +227,13 @@ async function writeCloudStudyRecords(stateRef, data, uid) {
   const collectionRef = firestoreApi.collection(stateRef, "studyLogs");
   const existing = cloudStudyRecordsByUser.get(uid) || new Map();
   const desired = getStudyRecordDocuments(data);
-  const writes = [];
-  existing.forEach((record, id) => {
-    if (!desired.has(id)) writes.push({ id, record: null });
-  });
-  desired.forEach((record, id) => {
-    const previous = existing.get(id);
-    if (!previous || previous.taskId !== record.taskId || previous.date !== record.date
-      || previous.seconds !== record.seconds || previous.amount !== record.amount) {
-      writes.push({ id, record });
-    }
-  });
-  for (let offset = 0; offset < writes.length; offset += 450) {
-    const batch = firestoreApi.writeBatch(firestoreDb);
-    writes.slice(offset, offset + 450).forEach(({ id, record }) => {
-      const recordRef = firestoreApi.doc(collectionRef, id);
-      if (record) batch.set(recordRef, record);
-      else batch.delete(recordRef);
-    });
-    await batch.commit();
-  }
-  cloudStudyRecordsByUser.set(uid, desired);
+  const synced = await syncStudyRecordDocuments(existing, desired, (writes) => (
+    commitStudyRecordChanges(writes, {
+      createBatch: () => firestoreApi.writeBatch(firestoreDb),
+      getRecordRef: (id) => firestoreApi.doc(collectionRef, id),
+    })
+  ));
+  cloudStudyRecordsByUser.set(uid, synced);
 }
 
 function clearPendingWrite(uid, updatedAt) {
@@ -509,6 +499,41 @@ elements.signOutButton.addEventListener("click", async () => {
     setAuthMessage("ログアウトに失敗しました。もう一度お試しください。", true);
   } finally {
     elements.signOutButton.disabled = false;
+  }
+});
+
+document.querySelector("[data-delete-account]").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  const status = document.querySelector("[data-account-delete-status]");
+  const user = currentUser;
+  if (!user || !firebaseAuthApi || !firestoreApi || accountDeletionInProgress) return;
+  const confirmed = window.confirm(
+    "FirebaseアカウントとFirestore上の計画・学習記録を削除します。この操作は取り消せません。先にJSONバックアップを保存しましたか？",
+  );
+  if (!confirmed) return;
+
+  accountDeletionInProgress = true;
+  button.disabled = true;
+  status.textContent = "Googleアカウントを再確認しています。";
+  try {
+    await firebaseAuthApi.reauthenticateWithPopup(user, new firebaseAuthApi.GoogleAuthProvider());
+    await saveQueue;
+    await deleteFirestoreAccountData(firestoreApi, firestoreDb, user.uid);
+    await firebaseAuthApi.deleteUser(user);
+    try {
+      localStorage.removeItem(`${STORAGE_KEY_PREFIX}${user.uid}`);
+      localStorage.removeItem(`${PENDING_WRITE_PREFIX}${user.uid}`);
+      status.textContent = "アカウントとクラウドデータを削除しました。";
+    } catch (error) {
+      console.error("この端末のアカウントキャッシュを削除できませんでした。", error);
+      status.textContent = "アカウントとクラウドデータを削除しましたが、この端末のキャッシュを削除できませんでした。";
+    }
+  } catch (error) {
+    console.error("アカウントの削除に失敗しました。", error);
+    status.textContent = "削除を完了できませんでした。データが一部削除済みの可能性があります。再試行するか、サポートにお問い合わせください。";
+  } finally {
+    accountDeletionInProgress = false;
+    button.disabled = false;
   }
 });
 
