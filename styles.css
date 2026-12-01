@@ -194,6 +194,8 @@ h2 { margin: 0; font-size: 18px; letter-spacing: -.35px; }
 .settings-subject-row button:disabled { color: #b0b9b3; cursor: default; }
 .settings-add-subject { justify-self: start; }
 .settings-add-subject:disabled { color: #b0b9b3; cursor: default; }
+.settings-backup { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
+.settings-backup h2 { margin: 0 0 8px; font-size: 16px; }
 .menu-dialog { position: fixed; top: 74px; left: max(12px, calc((100% - 1120px) / 2)); width: min(260px, calc(100% - 24px)); margin: 0; padding: 14px; border: 1px solid #e9ede7; border-radius: 14px; color: var(--ink); box-shadow: 0 16px 50px rgba(23,43,32,.18); }
 .menu-dialog::backdrop { background: rgba(26,42,33,.2); }
 .menu-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; padding: 2px 3px 8px; color: #7d8982; font-size: 11px; font-weight: 700; }

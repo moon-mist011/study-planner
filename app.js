@@ -18,6 +18,11 @@ import {
   normalizeState,
   reconcileInPeriodStatuses,
 } from "./modules/state-model.js";
+import {
+  getStudyRecordDocuments,
+  hydrateStudyRecords,
+  stripStudyRecords,
+} from "./modules/study-records.js";
 
 const LEGACY_STORAGE_KEY = "study-agile-state-v1";
 const STORAGE_KEY_PREFIX = "study-agile-state-v1:";
@@ -143,6 +148,7 @@ let firestoreDb = null;
 let firestoreStateRef = null;
 let firestoreApi = null;
 let saveQueue = Promise.resolve();
+const cloudStudyRecordsByUser = new Map();
 let legacyDataPendingMigration = false;
 let authLoadGeneration = 0;
 function createId() {
@@ -185,7 +191,7 @@ function saveState({ deferRender = false } = {}) {
 
 function queueCloudWrite(user, stateRef, data, updatedAt) {
   saveQueue = saveQueue
-    .then(() => writeCloudState(stateRef, data, updatedAt))
+    .then(() => writeCloudState(stateRef, data, updatedAt, user.uid))
     .then(() => {
       clearPendingWrite(user.uid, updatedAt);
       if (currentUser?.uid === user.uid) setAuthMessage("同期済み");
@@ -203,12 +209,41 @@ function queueCloudWrite(user, stateRef, data, updatedAt) {
   return saveQueue;
 }
 
-async function writeCloudState(stateRef, data, updatedAt = Date.now()) {
+async function writeCloudState(stateRef, data, updatedAt = Date.now(), uid) {
+  await writeCloudStudyRecords(stateRef, data, uid);
   await firestoreApi.setDoc(stateRef, {
-    state: data,
+    state: stripStudyRecords(data),
+    studyRecordsVersion: 1,
     clientUpdatedAt: updatedAt,
     updatedAt: firestoreApi.serverTimestamp(),
   });
+}
+
+async function writeCloudStudyRecords(stateRef, data, uid) {
+  const collectionRef = firestoreApi.collection(stateRef, "studyLogs");
+  const existing = cloudStudyRecordsByUser.get(uid) || new Map();
+  const desired = getStudyRecordDocuments(data);
+  const writes = [];
+  existing.forEach((record, id) => {
+    if (!desired.has(id)) writes.push({ id, record: null });
+  });
+  desired.forEach((record, id) => {
+    const previous = existing.get(id);
+    if (!previous || previous.taskId !== record.taskId || previous.date !== record.date
+      || previous.seconds !== record.seconds || previous.amount !== record.amount) {
+      writes.push({ id, record });
+    }
+  });
+  for (let offset = 0; offset < writes.length; offset += 450) {
+    const batch = firestoreApi.writeBatch(firestoreDb);
+    writes.slice(offset, offset + 450).forEach(({ id, record }) => {
+      const recordRef = firestoreApi.doc(collectionRef, id);
+      if (record) batch.set(recordRef, record);
+      else batch.delete(recordRef);
+    });
+    await batch.commit();
+  }
+  cloudStudyRecordsByUser.set(uid, desired);
 }
 
 function clearPendingWrite(uid, updatedAt) {
@@ -305,7 +340,11 @@ async function loadUserState(user) {
     const stateRef = firestoreApi.doc(firestoreDb, "users", user.uid, "planner", "state");
     loadStage = "Firestoreからユーザーデータを取得";
     const remoteSnapshot = await firestoreApi.getDoc(stateRef);
+    loadStage = "Firestoreの日別勉強記録を取得";
+    const recordSnapshot = await firestoreApi.getDocs(firestoreApi.collection(stateRef, "studyLogs"));
     if (generation !== authLoadGeneration) return;
+    const remoteStudyRecords = new Map(recordSnapshot.docs.map((recordDoc) => [recordDoc.id, recordDoc.data()]));
+    cloudStudyRecordsByUser.set(user.uid, remoteStudyRecords);
 
     loadStage = "Firestoreのユーザーデータを処理";
     let shouldSeedCloud = false;
@@ -324,6 +363,11 @@ async function loadUserState(user) {
         cloudWriteAt = pendingAt;
       } else {
         state = normalizeState(remoteData.state, createId);
+        if (remoteData.studyRecordsVersion === 1) {
+          hydrateStudyRecords(state, remoteStudyRecords.values());
+        } else {
+          shouldSeedCloud = true;
+        }
       }
     } else {
       loadStage = "端末に保存されたユーザーデータを確認";
@@ -340,7 +384,6 @@ async function loadUserState(user) {
         }
       }
     }
-
     taskProgressReconciled = state.pools.reduce(
       (changed, pool) => syncTaskProgress(pool.id) || changed,
       false,
@@ -356,7 +399,7 @@ async function loadUserState(user) {
 
     if (shouldSeedCloud) {
       loadStage = "初回データをFirestoreに保存";
-      await writeCloudState(stateRef, state, cloudWriteAt);
+      await writeCloudState(stateRef, state, cloudWriteAt, user.uid);
       clearPendingWrite(user.uid, cloudWriteAt);
       taskProgressReconciled = false;
       if (legacyDataPendingMigration) {
@@ -423,6 +466,7 @@ async function initializeAuth() {
         authLoadGeneration += 1;
         currentUser = null;
         firestoreStateRef = null;
+        cloudStudyRecordsByUser.clear();
         state = emptyState();
         legacyDataPendingMigration = false;
         elements.calendarView.hidden = true;
@@ -793,6 +837,31 @@ function renderSettingsForm() {
   updateSettingsSubjectMoveButtons();
   setSubjectEditMode(false);
   settingsSnapshot = getSettingsSnapshot();
+}
+
+function exportBackup() {
+  const status = document.querySelector("[data-backup-status]");
+  try {
+    const backup = {
+      format: "study-planner-backup",
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      state,
+    };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `study-planner-backup-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    status.textContent = "バックアップを書き出しました。安全な場所に保管してください。";
+  } catch (error) {
+    console.error("バックアップを書き出せませんでした。", error);
+    status.textContent = "バックアップを書き出せませんでした。もう一度お試しください。";
+  }
 }
 
 function updateSettingsSubjectMoveButtons() {
@@ -1835,6 +1904,10 @@ document.addEventListener("click", (event) => {
   }
   if (event.target.closest("[data-settings-home]")) {
     openSettingsHome();
+    return;
+  }
+  if (event.target.closest("[data-export-backup]")) {
+    exportBackup();
     return;
   }
   if (event.target.closest("[data-record-home]")) {
