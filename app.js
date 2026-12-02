@@ -847,6 +847,8 @@ function setDailyTaskFields(form, enabled) {
   form.elements.title.required = enabled;
   form.elements.subject.required = enabled;
   form.elements.total.required = enabled;
+  document.querySelector("#task-minimum-field").hidden = enabled;
+  form.elements.minimum.required = !enabled;
   if (enabled) form.dataset.dailyTodo = "true";
   else delete form.dataset.dailyTodo;
 }
@@ -947,7 +949,7 @@ function compareGoalsByDeadlineAndSubject(a, b) {
 
 function renderSummary() {
   const todaysTasks = state.tasks
-    .filter((task) => task.dailyTodo || task.date === today)
+    .filter((task) => !task.dailyTodo && task.date === today)
     .filter((task) => shouldShowTaskInToday(task, state, today))
     .filter((task) => matchesSubjectFilter("today", getTaskSubject(task)));
   const completed = todaysTasks.filter((task) => isTaskCompletedOnDate(task, today)).length;
@@ -1043,7 +1045,10 @@ function renderTaskCard(task) {
   const deleteDailyTaskButton = task.dailyTodo
     ? `<button class="text-button icon-action delete-button" type="button" data-delete-daily-task="${escapeHtml(task.id)}" aria-label="日々のToDoを削除" title="削除">${ICONS.trash}</button>`
     : "";
-  const directCompleteButton = !completed && task.status !== "closed"
+  const achieved = task.dailyTodo
+    ? true
+    : recorded >= Number(task.minimum || 0);
+  const directCompleteButton = !completed && task.status !== "closed" && achieved
     ? `<button class="task-complete task-complete-direct" type="button" data-mark-task-complete="${escapeHtml(task.id)}">完了</button>`
     : "";
   const taskActions = `${task.status === "closed" ? "" : `<button class="text-button icon-action" type="button" data-edit-task="${escapeHtml(task.id)}" aria-label="タスクを編集" title="編集">${ICONS.edit}</button>`}${deleteDailyTaskButton}${carryButtons}${submissionButton}${directCompleteButton}${completed || task.status === "closed" ? "" : `<button class="task-complete" type="button" data-complete-task="${escapeHtml(task.id)}">${completeLabel}</button>`}`;
@@ -1982,7 +1987,10 @@ document.addEventListener("click", (event) => {
   if (carryAddButton) {
     const row = carryAddButton.closest(".carry-overdue-row");
     const input = row?.querySelector("[data-carry-task]");
-    if (input) input.value = Math.max(1, Number(input.value || 0) + Number(carryAddButton.dataset.carryAdd));
+    if (input) {
+      const minimum = Number(input.min || 1);
+      input.value = Math.max(minimum, Number(input.value || 0) + Number(carryAddButton.dataset.carryAdd));
+    }
     return;
   }
   if (event.target.closest(".brand")) {
@@ -2369,6 +2377,7 @@ document.addEventListener("click", (event) => {
     const form = openEditDialog(elements.taskDialog, item, "今日のToDoを編集", "変更を保存");
     setDailyTaskFields(form, Boolean(item.dailyTodo));
     form.elements.poolId.value = item.poolId || "";
+    form.elements.minimum.value = item.minimum || 1;
     form.elements.memo.value = item.memo || "";
     const pool = state.pools.find((poolItem) => poolItem.id === item.poolId);
     if (item.dailyTodo) {
@@ -2477,6 +2486,7 @@ document.addEventListener("click", (event) => {
     openDialog(elements.taskDialog);
     form.elements.poolId.value = pool.id;
     form.elements.memo.value = pool.memo || "";
+    form.elements.minimum.value = 1;
     return;
   }
   if (event.target.closest("[data-add-daily-todo]")) {
@@ -2490,6 +2500,7 @@ document.addEventListener("click", (event) => {
     form.elements.unit.value = "";
     form.elements.total.value = "";
     form.elements.memo.value = "";
+    form.elements.minimum.value = "1";
     return;
   }
   const deleteDailyTaskButton = event.target.closest("[data-delete-daily-task]");
@@ -2542,9 +2553,13 @@ document.addEventListener("click", (event) => {
   if (markTaskCompleteButton) {
     const task = state.tasks.find((item) => item.id === markTaskCompleteButton.dataset.markTaskComplete);
     if (!task || isTaskCompletedOnDate(task, today) || task.status === "closed") return;
+    if (!task.dailyTodo) {
+      const recordedToday = task.actual || 0;
+      if (recordedToday < Number(task.minimum || 0)) return;
+    }
     if (task.dailyTodo) {
       task.dailyTodoCompletedDates ||= [];
-      task.dailyTodoCompletedDates.push(today);
+      if (!task.dailyTodoCompletedDates.includes(today)) task.dailyTodoCompletedDates.push(today);
     } else {
       task.completed = true;
     }
@@ -2592,7 +2607,8 @@ document.querySelectorAll(".quick-amounts").forEach((group) => {
     const button = event.target.closest("[data-add]");
     if (!button) return;
     const input = group.closest("form").elements[group.dataset.target];
-    input.value = Math.max(0, Number(input.value || 0) + Number(button.dataset.add));
+    const minimum = Number(input.min || 0);
+    input.value = Math.max(minimum, Number(input.value || 0) + Number(button.dataset.add));
     input.focus();
   });
 });
@@ -2884,10 +2900,12 @@ document.querySelector("#task-form").addEventListener("submit", (event) => {
   const pool = state.pools.find((item) => item.id === form.elements.poolId.value);
   const title = form.elements.title.value.trim();
   const total = Number(form.elements.total.value);
+  const minimum = Number(form.elements.minimum.value);
   if ((form.dataset.editId && !editingTask)
     || (!editingTask && !isDailyTodo && (!pool || pool.status !== "active"))
     || (isDailyTodo && (!title || !form.elements.subject.value
-      || !Number.isSafeInteger(total) || total < 1))) {
+      || !Number.isSafeInteger(total) || total < 1))
+    || (!isDailyTodo && (!Number.isSafeInteger(minimum) || minimum < 1))) {
     showError(form, "タスク名、科目、全体量を正しく入力してください。");
     return;
   }
@@ -2898,6 +2916,7 @@ document.querySelector("#task-form").addEventListener("submit", (event) => {
       editingTask.subject = form.elements.subject.value;
       editingTask.unit = form.elements.unit.value.trim();
       editingTask.total = total;
+      editingTask.minimum = editingTask.dailyTodo ? 0 : minimum;
     }
   } else if (isDailyTodo) {
     state.tasks.push({
@@ -2919,7 +2938,7 @@ document.querySelector("#task-form").addEventListener("submit", (event) => {
       id: createId(), poolId: pool.id, ...(pool.sourceQuizId ? { quizId: pool.sourceQuizId } : {}),
       ...(pool.kind === "submission" ? { kind: "submission" } : {}),
       title: pool.title, subject: pool.subject, unit: pool.unit,
-      scope: pool.scope || "", scopeUnit: pool.scopeUnit || "", minimum: 0, date: today, completed: false,
+      scope: pool.scope || "", scopeUnit: pool.scopeUnit || "", minimum, date: today, completed: false,
       status: "active",
       memo: form.elements.memo.value.trim(),
     });
@@ -3080,6 +3099,7 @@ function openCarryOverdueDialog(taskIds, { includeClosed = false } = {}) {
       <span class="carry-overdue-amount">
         <input type="number" name="carry-${escapeHtml(task.id)}" data-carry-task="${escapeHtml(task.id)}" data-carry-closed="${includeClosed && task.status === "closed"}" min="1" step="1" value="${defaultAmount}" required />
         <span class="quick-amounts carry-overdue-quick">
+          <button type="button" class="quick-minus" data-carry-add="-1">−1</button>
           <button type="button" data-carry-add="1">＋1</button>
           <button type="button" data-carry-add="5">＋5</button>
           <button type="button" data-carry-add="10">＋10</button>
@@ -3722,9 +3742,11 @@ pastEventHeading?.classList.add("first");
 // 小テスト・提出物の欄は、イベント欄の後ろに置く
 const pastScheduleContainer = document.createElement("div");
 pastScheduleContainer.className = "past-schedules";
+const pastDailyContainer = document.createElement("div");
+pastDailyContainer.className = "past-daily-todos";
 const emptyIsAfterList = elements.pastEvents.compareDocumentPosition(elements.pastEventsEmpty)
   & Node.DOCUMENT_POSITION_FOLLOWING;
-(emptyIsAfterList ? elements.pastEventsEmpty : elements.pastEvents).after(pastScheduleContainer);
+(emptyIsAfterList ? elements.pastEventsEmpty : elements.pastEvents).after(pastDailyContainer, pastScheduleContainer);
 
 function isScheduleTask(task) {
   const pool = state.pools.find((item) => item.id === task.poolId);
@@ -3743,8 +3765,9 @@ function renderPastSection() {
     .filter((task) => shouldShowTaskInPast(task, state, today))
     .filter((task) => matchesSubjectFilter("past", getTaskSubject(task)))
     .sort(compareTasksByDeadlineAndSubject);
-  const scheduleTasks = pastTasks.filter(isScheduleTask);
-  const eventTasks = pastTasks.filter((task) => !isScheduleTask(task));
+  const dailyTasks = pastTasks.filter((task) => task.dailyTodo);
+  const scheduleTasks = pastTasks.filter((task) => !task.dailyTodo && isScheduleTask(task));
+  const eventTasks = pastTasks.filter((task) => !task.dailyTodo && !isScheduleTask(task));
   const filtering = subjectFilters.get("past").size > 0;
 
   const groups = state.events
@@ -3770,6 +3793,15 @@ function renderPastSection() {
       `${renderEventCard(event, false, "past")}${tasks.map(renderTaskCard).join("")}`,
     );
   }).join("");
+
+    pastDailyContainer.innerHTML = `<details data-past-group="daily-todos"${openPastGroups.has("daily-todos") ? " open" : ""}>
+    <summary class="past-schedule-summary">
+      <h3 class="past-list-heading">日々のToDo</h3>
+    </summary>
+    <div class="past-schedule-body">${dailyTasks.length
+      ? dailyTasks.map(renderTaskCard).join("")
+      : '<p class="muted-empty">過去の日々のToDoはありません。</p>'}</div>
+  </details>`;
 
     pastScheduleContainer.innerHTML = `<details data-past-group="schedules"${openPastGroups.has("schedules") ? " open" : ""}>
     <summary class="past-schedule-summary">

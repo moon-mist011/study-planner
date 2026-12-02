@@ -72,6 +72,7 @@ h1 span { color: var(--green); }
 h2 { margin: 0; font-size: 18px; letter-spacing: -.35px; }
 .section-date { color: #89958e; font-size: 11px; }
 .past-tasks-section { margin: 20px 0 20px; }
+.past-expand-hint { margin: 5px 0 0; color: #7b8a81; font-size: 10px; }
 .past-list-heading { margin: 20px 0 10px; font-size: 13px; }
 .past-list-heading.first { margin-top: 0; }
 .past-pools { margin-top: 20px; padding-top: 17px; border-top: 1px solid var(--line); }
@@ -352,6 +353,8 @@ button.calendar-cell:hover { background: #f7faf6; }
 .quick-amounts { display: flex; gap: 8px; margin-top: -6px; }
 .quick-amounts button { min-width: 52px; height: 30px; border: 1px solid #dce9df; border-radius: 7px; color: var(--green); background: #f3f8f3; font-size: 10px; font-weight: 600; }
 .quick-amounts button:hover { background: #e8f3ea; }
+.quick-amounts button.quick-minus { border-color: #e8c9c5; color: #b84d42; background: #fff5f3; }
+.quick-amounts button.quick-minus:hover { background: #fdeae7; }
 .carry-overdue-list { display: grid; gap: 10px; }
 .carry-overdue-row { display: grid !important; grid-template-columns: minmax(0, 1fr) 150px; gap: 12px; align-items: center; }
 .carry-overdue-row > span:first-child { display: grid; gap: 3px; }
@@ -511,6 +514,7 @@ button.calendar-cell:hover { background: #f7faf6; }
 .past-group > summary::marker { content: ""; }
 .past-group > summary strong { font-size: 13px; }
 .past-group > summary span { color: var(--muted); font-size: 10px; }
+.past-group > summary small { margin-top: 2px; color: #7b8a81; font-size: 9px; }
 .past-group-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 0 10px 10px; }
 .past-schedules { margin-top: 12px; }
 
@@ -522,7 +526,8 @@ button.calendar-cell:hover { background: #f7faf6; }
 }
 
 .past-schedules { margin-top: 20px; }
-.past-schedule-summary { padding: 6px 0; cursor: pointer; list-style: none; }
+.past-schedule-summary { display: grid; gap: 3px; padding: 6px 0; cursor: pointer; list-style: none; }
+.past-schedule-summary small { color: #7b8a81; font-size: 9px; }
 .past-schedule-summary::-webkit-details-marker { display: none; }
 .past-schedule-summary::marker { content: ""; }
 .past-schedule-summary .past-list-heading { margin: 0; }

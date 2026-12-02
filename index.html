@@ -172,6 +172,7 @@
           <div>
             <p class="eyebrow">PAST</p>
             <h2 id="past-tasks-heading">過去</h2>
+            <p class="past-expand-hint">タップすると展開します</p>
           </div>
         </div>
         <div class="subject-filter" data-subject-filter="past"></div>
@@ -469,6 +470,12 @@
           </div>
           <label>全体量（1周）<input name="total" type="number" min="1" step="1" required /></label>
         </div>
+        <div id="task-minimum-field">
+          <label>今日やる最低量<input name="minimum" type="number" min="1" step="1" value="1" required /></label>
+          <div class="quick-amounts" data-target="minimum">
+            <button type="button" class="quick-minus" data-add="-1">−1</button><button type="button" data-add="1">＋1</button><button type="button" data-add="5">＋5</button><button type="button" data-add="10">＋10</button>
+          </div>
+        </div>
         <label>メモ <span class="optional">(任意)</span><textarea name="memo" maxlength="2000" rows="3" placeholder="このタスクについてのメモ"></textarea></label>
         <p class="form-hint">全体量と実績量を記録し、登録時に最低量は設定しません。</p>
         <p class="form-error" aria-live="polite"></p>
@@ -515,7 +522,7 @@
         <div id="task-record-inputs">
           <label>今回できた量<input name="actual" type="number" min="0" step="1" required /></label>
           <div class="quick-amounts" data-target="actual">
-            <button type="button" data-add="1">＋1</button><button type="button" data-add="5">＋5</button><button type="button" data-add="10">＋10</button>
+            <button type="button" class="quick-minus" data-add="-1">−1</button><button type="button" data-add="1">＋1</button><button type="button" data-add="5">＋5</button><button type="button" data-add="10">＋10</button>
           </div>
           <label id="task-record-minutes-field">勉強時間（分）<input name="minutes" type="number" min="0" step="1" value="0" required /></label>
         </div>

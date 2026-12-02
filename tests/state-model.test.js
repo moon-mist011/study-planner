@@ -30,6 +30,14 @@ test("task cards contain lap progress bar and always-available completion contro
   assert.match(appSource, /class="progress-track"/);
   assert.match(appSource, /aria-valuenow="\$\{lapProgress\.percent\}"/);
   assert.match(appSource, /data-mark-task-complete/);
+  assert.match(appSource, /data-past-group="daily-todos"/);
+  const htmlSource = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  assert.match(htmlSource, /past-expand-hint[^>]*>タップすると展開します<\/p>/);
+  assert.match(appSource, /data-past-group="schedules"/);
+  assert.match(appSource, /const achieved = task\.dailyTodo/);
+  assert.match(appSource, /recorded >= Number\(task\.minimum \|\| 0\)/);
+  assert.match(appSource, /recordedToday < Number\(task\.minimum \|\| 0\)/);
+  assert.match(appSource, /task\.dailyTodo\s*\n?\s*\? true/);
   const cssSource = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
   assert.match(cssSource, /\.task-main \{[^}]*flex: 1 1 auto;/);
   assert.match(cssSource, /\.task-lap-progress \{[^}]*width: 100%;[^}]*max-width: none;/);
@@ -82,7 +90,21 @@ test("preserves the independent daily todo marker when normalizing tasks", () =>
   assert.equal(normalized.tasks[1].dailyTodo, false);
 });
 
-test("keeps daily todos visible every day and out of the past section", () => {
+test("completed daily todos leave today and enter the past on the next day", () => {
+  const task = {
+    id: "daily-1",
+    dailyTodo: true,
+    dailyTodoCompletedDates: ["2026-12-02"],
+  };
+  const state = { pools: [], goals: [], quizzes: [] };
+
+  assert.equal(shouldShowTaskInToday(task, state, "2026-12-02"), true);
+  assert.equal(shouldShowTaskInPast(task, state, "2026-12-02"), false);
+  assert.equal(shouldShowTaskInToday(task, state, "2026-12-03"), false);
+  assert.equal(shouldShowTaskInPast(task, state, "2026-12-03"), true);
+});
+
+test("keeps uncompleted daily todos visible every day and out of the past section", () => {
   const task = {
     id: "daily-1",
     dailyTodo: true,

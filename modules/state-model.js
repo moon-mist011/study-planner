@@ -75,7 +75,9 @@ export function getTaskScheduleDeadline(task, state) {
 }
 
 export function shouldShowTaskInToday(task, state, today) {
-  if (task.dailyTodo) return true;
+  if (task.dailyTodo) {
+    return !(task.dailyTodoCompletedDates || []).some((date) => date < today);
+  }
   const deadline = getTaskScheduleDeadline(task, state);
   if (isSubmissionTask(task, state)) {
     return task.date <= today && !(task.submitted && deadline && deadline < today);
@@ -96,7 +98,9 @@ export function isTaskCompletedOnDate(task, date) {
 }
 
 export function shouldShowTaskInPast(task, state, today) {
-  if (task.dailyTodo) return false;
+  if (task.dailyTodo) {
+    return (task.dailyTodoCompletedDates || []).some((date) => date < today);
+  }
   const deadline = getTaskScheduleDeadline(task, state);
   if (isSubmissionTask(task, state)) {
     return Boolean(task.submitted && deadline && deadline < today);
