@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  isOverdueUnsubmittedSubmission,
+  normalizeState,
+  shouldShowTaskInPast,
+  shouldShowTaskInToday,
+} from "../modules/state-model.js";
+
+test("keeps a completed submission in today's tasks until submitted", () => {
+  const task = {
+    id: "task-1",
+    quizId: "submission-1",
+    date: "2026-11-30",
+    completed: true,
+  };
+  const state = {
+    pools: [],
+    goals: [],
+    quizzes: [{ id: "submission-1", kind: "submission", date: "2026-11-29" }],
+  };
+
+  assert.equal(shouldShowTaskInToday(task, state, "2026-12-02"), true);
+  assert.equal(shouldShowTaskInPast(task, state, "2026-12-02"), false);
+  assert.equal(isOverdueUnsubmittedSubmission(task, state, "2026-12-02"), true);
+
+  task.submitted = true;
+  assert.equal(shouldShowTaskInToday(task, state, "2026-12-02"), false);
+  assert.equal(shouldShowTaskInPast(task, state, "2026-12-02"), true);
+  assert.equal(isOverdueUnsubmittedSubmission(task, state, "2026-12-02"), false);
+});
+
+test("recognizes submission tasks created from either a linked pool or a long-term goal", () => {
+  const state = {
+    quizzes: [],
+    goals: [{ id: "goal-1", submissionDate: "2026-12-01" }],
+    pools: [
+      { id: "pool-1", sourceGoalId: "goal-1", deadline: "2026-12-01" },
+    ],
+    tasks: [
+      { id: "pool-task", poolId: "pool-1", date: "2026-12-02", completed: true },
+      { id: "goal-task", sourceGoalId: "goal-1", date: "2026-12-02", completed: true },
+    ],
+  };
+  const normalized = normalizeState(state, () => "legacy-event");
+
+  normalized.tasks.forEach((task) => {
+    assert.equal(task.kind, "submission");
+    assert.equal(task.submitted, false);
+    assert.equal(shouldShowTaskInPast(task, normalized, "2026-12-03"), false);
+    assert.equal(isOverdueUnsubmittedSubmission(task, normalized, "2026-12-03"), true);
+  });
+});
+
+test("does not mark a submission overdue until the day after its deadline", () => {
+  const task = { id: "task-1", kind: "submission", date: "2026-12-01" };
+  const state = { pools: [], goals: [], quizzes: [] };
+
+  assert.equal(isOverdueUnsubmittedSubmission(task, state, "2026-12-01"), false);
+});
+
+test("moves a quiz to the past after its date even when it is still incomplete", () => {
+  const task = {
+    id: "task-1",
+    quizId: "quiz-1",
+    date: "2026-11-30",
+    completed: false,
+    status: "active",
+  };
+  const state = {
+    pools: [],
+    goals: [],
+    quizzes: [{ id: "quiz-1", kind: "quiz", date: "2026-12-03" }],
+  };
+
+  assert.equal(shouldShowTaskInToday(task, state, "2026-12-02"), true);
+  assert.equal(shouldShowTaskInPast(task, state, "2026-12-02"), false);
+  assert.equal(shouldShowTaskInToday(task, state, "2026-12-04"), false);
+  assert.equal(shouldShowTaskInPast(task, state, "2026-12-04"), true);
+});
+
+test("keeps a submitted assignment in today's section until its deadline passes", () => {
+  const task = {
+    id: "task-1",
+    kind: "submission",
+    date: "2026-12-01",
+    completed: true,
+    submitted: true,
+  };
+  const state = {
+    pools: [],
+    goals: [],
+    quizzes: [{ id: "submission-1", kind: "submission", date: "2026-12-03" }],
+  };
+  task.quizId = "submission-1";
+
+  assert.equal(shouldShowTaskInToday(task, state, "2026-12-02"), true);
+  assert.equal(shouldShowTaskInPast(task, state, "2026-12-02"), false);
+  assert.equal(shouldShowTaskInToday(task, state, "2026-12-04"), false);
+  assert.equal(shouldShowTaskInPast(task, state, "2026-12-04"), true);
+});

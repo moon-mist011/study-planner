@@ -16,8 +16,12 @@ import {
   MAX_PERIOD_COUNT,
   MAX_SUBJECT_LENGTH,
   MAX_SUBJECTS,
+  isOverdueUnsubmittedSubmission,
+  isSubmissionTask,
   normalizeState,
   reconcileInPeriodStatuses,
+  shouldShowTaskInPast,
+  shouldShowTaskInToday,
 } from "./modules/state-model.js";
 import {
   commitStudyRecordChanges,
@@ -917,6 +921,7 @@ function compareGoalsByDeadlineAndSubject(a, b) {
 function renderSummary() {
   const todaysTasks = state.tasks
     .filter((task) => task.date === today)
+    .filter((task) => shouldShowTaskInToday(task, state, today))
     .filter((task) => matchesSubjectFilter("today", getTaskSubject(task)));
   const completed = todaysTasks.filter((task) => task.completed).length;
   elements.summary.innerHTML = `<span class="stat-number">${completed}<span style="font-size:13px;color:#93a099"> / ${todaysTasks.length}</span></span><span class="stat-caption">今日の完了</span>`;
@@ -924,13 +929,13 @@ function renderSummary() {
 
 function renderTasks() {
   const visibleTasks = state.tasks
-    .filter((task) => task.date === today || (!task.completed && task.status !== "closed" && task.date < today))
+    .filter((task) => shouldShowTaskInToday(task, state, today))
     .filter((task) => matchesSubjectFilter("today", getTaskSubject(task)))
     .sort((a, b) => Number(a.completed) - Number(b.completed)
       || b.date.localeCompare(a.date)
       || getTaskSubjectOrder(a) - getTaskSubjectOrder(b));
   const pastTasks = state.tasks
-    .filter((task) => (task.completed || task.status === "closed") && task.date !== today)
+    .filter((task) => shouldShowTaskInPast(task, state, today))
     .filter((task) => matchesSubjectFilter("past", getTaskSubject(task)))
     .sort(compareTasksByDeadlineAndSubject);
   const overdueTasks = visibleTasks.filter((task) => task.date < today);
@@ -950,6 +955,8 @@ function renderTaskCard(task) {
     ? `<button class="text-button icon-action" type="button" data-return-task="${escapeHtml(task.id)}" aria-label="週間プールへ戻す" title="${hasTaskProgress(task) ? "実績や勉強記録があるToDoは戻せません" : "週間プールへ戻す"}"${hasTaskProgress(task) ? " disabled" : ""}>${ICONS.back}</button>`
     : "";
   const completeLabel = task.completed ? "記録済み" : "実績を記録";
+  const submission = isSubmissionTask(task, state);
+  const overdueSubmission = isOverdueUnsubmittedSubmission(task, state, today);
   const isToday = task.date === today;
   const recorded = isToday ? getTaskStudyRecordOnDate(task, today).amount : task.actual || 0;
   const completionLabel = isToday ? "今日の実施量" : "累計";
@@ -960,17 +967,19 @@ function renderTaskCard(task) {
   const shortfall = !task.completed && !achieved
     ? `<span class="shortfall">あと ${task.minimum - recorded} ${escapeHtml(unit)}</span>`
     : "";
-  const taskState = task.completed
-    ? "完了"
-    : task.carriedToDate
-      ? "繰り越し済み"
-      : task.status === "closed"
-        ? "終了"
-        : achieved
-          ? "最低達成・継続中"
-          : recorded > 0
-            ? "記録あり"
-            : "未着手";
+  const taskState = task.submitted
+    ? "提出済み"
+    : task.completed
+      ? "完了"
+      : task.carriedToDate
+        ? "繰り越し済み"
+        : task.status === "closed"
+          ? "終了"
+          : achieved
+            ? "最低達成・継続中"
+            : recorded > 0
+              ? "記録あり"
+              : "未着手";
   const isPast = task.date < today;
   const date = isPast ? `${formatDate(task.date, { month: "numeric", day: "numeric", weekday: "short" })} ・ ` : "";
   const carryButtons = isPast && !task.completed && !task.carriedToDate
@@ -980,10 +989,11 @@ function renderTaskCard(task) {
         ? `<button class="text-button" type="button" data-carry-overdue-task="${escapeHtml(task.id)}">今日に繰り越す</button>`
         : ""
     : "";
-  const taskActions = task.status === "closed"
-    ? carryButtons
-    : `<button class="text-button icon-action" type="button" data-edit-task="${escapeHtml(task.id)}" aria-label="タスクを編集" title="編集">${ICONS.edit}</button>${carryButtons}${task.completed ? "" : `${achieved ? `<button class="task-complete" type="button" data-mark-task-complete="${escapeHtml(task.id)}">${ICONS.check} 完了</button>` : ""}<button class="task-complete" type="button" data-complete-task="${escapeHtml(task.id)}">${completeLabel}</button>`}`;
-  return `<article class="task-card${task.completed ? " done" : ""}${isPast && !task.completed && task.status !== "closed" ? " past-uncompleted" : ""}">
+  const submissionButton = submission && task.completed && !task.submitted
+    ? `<button class="task-complete" type="button" data-mark-task-submitted="${escapeHtml(task.id)}">提出済みにする</button>`
+    : "";
+  const taskActions = `${task.status === "closed" ? "" : `<button class="text-button icon-action" type="button" data-edit-task="${escapeHtml(task.id)}" aria-label="タスクを編集" title="編集">${ICONS.edit}</button>`}${carryButtons}${submissionButton}${task.completed || task.status === "closed" ? "" : `${achieved ? `<button class="task-complete" type="button" data-mark-task-complete="${escapeHtml(task.id)}">${ICONS.check} 完了</button>` : ""}<button class="task-complete" type="button" data-complete-task="${escapeHtml(task.id)}">${completeLabel}</button>`}`;
+  return `<article class="task-card${task.completed ? " done" : ""}${isPast && !task.completed && task.status !== "closed" ? " past-uncompleted" : ""}${overdueSubmission ? " submission-overdue" : ""}">
     <div class="task-card-summary">
       <div class="task-main">
         <button class="card-title detail-title" type="button" data-task-details="${escapeHtml(task.id)}" aria-label="${escapeHtml(title)}の詳細を表示">${escapeHtml(title)}</button>
@@ -1094,6 +1104,7 @@ function createSchedulePool(schedule) {
   const pool = {
     id: createId(),
     ...(schedule.sourceGoalId ? { sourceGoalId: schedule.sourceGoalId } : { sourceQuizId: schedule.id }),
+    kind: schedule.kind,
     eventId: schedule.eventId || goal?.eventId || "",
     goalId: goal?.id || "",
     goalTitle: goal?.title || "小テスト・提出物予定",
@@ -2318,6 +2329,7 @@ document.addEventListener("click", (event) => {
     state.tasks.push({
       id: createId(),
       quizId: quiz.id,
+      kind: quiz.kind || "quiz",
       ...(pool?.status === "active" ? { poolId: pool.id } : {}),
       title: quiz.title || (quiz.kind === "submission" ? "提出物" : "小テスト"),
       subject: quiz.subject,
@@ -2426,6 +2438,14 @@ document.addEventListener("click", (event) => {
     if (!task || task.completed || task.status === "closed" || !Number.isSafeInteger(minimum) || minimum < 1
       || Number(task.actual || 0) < minimum) return;
     task.completed = true;
+    saveState();
+    return;
+  }
+  const markTaskSubmittedButton = event.target.closest("[data-mark-task-submitted]");
+  if (markTaskSubmittedButton) {
+    const task = state.tasks.find((item) => item.id === markTaskSubmittedButton.dataset.markTaskSubmitted);
+    if (!task || !task.completed || task.submitted || !isSubmissionTask(task, state)) return;
+    task.submitted = true;
     saveState();
     return;
   }
@@ -2724,6 +2744,7 @@ document.querySelector("#pool-form").addEventListener("submit", (event) => {
     state.pools.push({
       id: createId(), eventId: goal.eventId, goalId: goal.id, goalTitle: goal.title, title: goal.title, subject: goal.subject,
       unit: goal.unit, scope: goal.scope, start, end, target, completed: 0, status: "active",
+      ...(goal.submissionDate ? { kind: "submission", deadline: goal.submissionDate } : {}),
       memo: String(data.get("memo") || "").trim(),
     });
   }
@@ -2761,6 +2782,7 @@ document.querySelector("#task-form").addEventListener("submit", (event) => {
   } else {
     state.tasks.push({
       id: createId(), poolId: pool.id, ...(pool.sourceQuizId ? { quizId: pool.sourceQuizId } : {}),
+      ...(pool.kind === "submission" ? { kind: "submission" } : {}),
       title: pool.title, subject: pool.subject, unit: pool.unit,
       scope: pool.scope || "", scopeUnit: pool.scopeUnit || "", minimum, date: today, completed: false,
       status: "active",
@@ -3583,7 +3605,7 @@ function renderPastGroup(key, title, subtitle, content) {
 
 function renderPastSection() {
   const pastTasks = state.tasks
-    .filter((task) => (task.completed || task.status === "closed") && task.date !== today)
+    .filter((task) => shouldShowTaskInPast(task, state, today))
     .filter((task) => matchesSubjectFilter("past", getTaskSubject(task)))
     .sort(compareTasksByDeadlineAndSubject);
   const scheduleTasks = pastTasks.filter(isScheduleTask);

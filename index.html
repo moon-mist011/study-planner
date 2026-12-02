@@ -40,7 +40,7 @@
         <span id="sync-error-message"></span>
         <button class="text-button" type="button" id="retry-sync">再同期</button>
       </div>
-      <section class="today-section panel" aria-labelledby="today-heading">
+      <section class="today-section panel" id="today-tasks" aria-labelledby="today-heading">
         <div class="section-heading">
           <div>
             <p class="eyebrow">TODAY</p>
@@ -61,35 +61,57 @@
       </section>
 
       <nav class="section-jump-nav" aria-label="ホームの各セクションへ移動">
+        <a class="button button-secondary button-small" href="#today-tasks">今日のToDo</a>
+        <a class="button button-secondary button-small" href="#weekly-pools">週間プール</a>
         <a class="button button-secondary button-small" href="#events-long-term">イベント・長期計画</a>
         <a class="button button-secondary button-small" href="#quiz-schedule">小テスト・提出物</a>
-        <a class="button button-secondary button-small" href="#weekly-pools">週間プール</a>
         <a class="button button-secondary button-small" href="#past-tasks">過去</a>
       </nav>
 
       <div class="dashboard-grid">
-        <section class="panel goals-panel" id="events-long-term" aria-labelledby="events-heading">
-          <div class="section-heading">
-            <div>
-              <p class="eyebrow">EVENTS &amp; LONG-TERM</p>
-              <h2 id="events-heading">イベント・長期計画</h2>
+        <div class="dashboard-primary-column">
+          <section class="panel pools-panel" id="weekly-pools" aria-labelledby="pools-heading">
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">THIS WEEK'S POOL</p>
+                <h2 id="pools-heading">週間プール</h2>
+              </div>
+              <button class="button button-secondary button-small" type="button" data-open-dialog="pool-dialog">
+                <span aria-hidden="true">＋</span> プールを作成
+              </button>
             </div>
-            <button class="button button-secondary button-small" type="button" data-open-dialog="event-dialog">
-              <span aria-hidden="true">＋</span> イベントを追加
-            </button>
-          </div>
-          <div class="subject-filter" data-subject-filter="events"></div>
-          <div class="card-list" id="event-list"></div>
-          <p class="muted-empty" id="event-empty">2ヶ月以内に開始するイベントはありません。</p>
-          <div class="future-events">
-            <div class="future-events-heading">
-              <p class="eyebrow">LATER</p>
-              <h3>今後の予定</h3>
+            <div class="subject-filter" data-subject-filter="pools"></div>
+            <div class="card-list" id="pool-list"></div>
+            <p class="muted-empty" id="pool-empty">今週の週間プールはありません。長期計画から追加できます。</p>
+            <section class="past-pools" id="past-pools" aria-labelledby="past-pools-heading" hidden>
+              <h3 class="past-list-heading" id="past-pools-heading">過去のプール</h3>
+              <div class="card-list" id="past-pool-list"></div>
+            </section>
+          </section>
+
+          <section class="panel goals-panel" id="events-long-term" aria-labelledby="events-heading">
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">EVENTS &amp; LONG-TERM</p>
+                <h2 id="events-heading">イベント・長期計画</h2>
+              </div>
+              <button class="button button-secondary button-small" type="button" data-open-dialog="event-dialog">
+                <span aria-hidden="true">＋</span> イベントを追加
+              </button>
             </div>
-            <div class="card-list" id="future-event-list"></div>
-            <p class="muted-empty" id="future-event-empty">2ヶ月以上先に始まるイベントはありません。</p>
-          </div>
-        </section>
+            <div class="subject-filter" data-subject-filter="events"></div>
+            <div class="card-list" id="event-list"></div>
+            <p class="muted-empty" id="event-empty">2ヶ月以内に開始するイベントはありません。</p>
+            <div class="future-events">
+              <div class="future-events-heading">
+                <p class="eyebrow">LATER</p>
+                <h3>今後の予定</h3>
+              </div>
+              <div class="card-list" id="future-event-list"></div>
+              <p class="muted-empty" id="future-event-empty">2ヶ月以上先に始まるイベントはありません。</p>
+            </div>
+          </section>
+        </div>
 
         <section class="panel quizzes-panel" id="quiz-schedule" aria-labelledby="quizzes-heading">
           <div class="section-heading">
@@ -125,25 +147,6 @@
               <div class="calendar-agenda-list" id="mini-calendar-agenda"></div>
               <p class="muted-empty" id="mini-calendar-agenda-empty">この日の予定はありません。</p>
             </section>
-          </section>
-        </section>
-
-        <section class="panel pools-panel" id="weekly-pools" aria-labelledby="pools-heading">
-          <div class="section-heading">
-            <div>
-              <p class="eyebrow">THIS WEEK'S POOL</p>
-              <h2 id="pools-heading">週間プール</h2>
-            </div>
-            <button class="button button-secondary button-small" type="button" data-open-dialog="pool-dialog">
-              <span aria-hidden="true">＋</span> プールを作成
-            </button>
-          </div>
-          <div class="subject-filter" data-subject-filter="pools"></div>
-          <div class="card-list" id="pool-list"></div>
-          <p class="muted-empty" id="pool-empty">今週の週間プールはありません。長期計画から追加できます。</p>
-          <section class="past-pools" id="past-pools" aria-labelledby="past-pools-heading" hidden>
-            <h3 class="past-list-heading" id="past-pools-heading">過去のプール</h3>
-            <div class="card-list" id="past-pool-list"></div>
           </section>
         </section>
       </div>

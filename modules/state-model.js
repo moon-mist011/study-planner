@@ -19,6 +19,70 @@ export function emptyState() {
   };
 }
 
+export function isSubmissionTask(task, { pools = [], quizzes = [], goals = [] }) {
+  if (task.kind === "submission") return true;
+  const pool = getLinkedTaskPool(task, pools);
+  if (pool?.kind === "submission") return true;
+  const quizId = task.quizId || pool?.sourceQuizId;
+  if (quizzes.some((quiz) => quiz.id === quizId && quiz.kind === "submission")) return true;
+  const goalId = task.sourceGoalId || pool?.sourceGoalId || pool?.goalId;
+  return goals.some((goal) => goal.id === goalId && Boolean(goal.submissionDate));
+}
+
+export function isQuizTask(task, { pools = [], quizzes = [] }) {
+  if (task.kind === "quiz") return true;
+  const pool = getLinkedTaskPool(task, pools);
+  if (pool?.kind === "quiz") return true;
+  const quizId = task.quizId || pool?.sourceQuizId;
+  return quizzes.some((quiz) => quiz.id === quizId && quiz.kind !== "submission");
+}
+
+function getLinkedTaskPool(task, pools) {
+  return pools.find((item) => item.id === task.poolId)
+    || pools.find((item) => (task.quizId && item.sourceQuizId === task.quizId)
+      || (task.sourceGoalId && item.sourceGoalId === task.sourceGoalId));
+}
+
+export function getTaskScheduleDeadline(task, state) {
+  const pool = getLinkedTaskPool(task, state.pools);
+  const goal = state.goals.find((item) => item.id === (task.sourceGoalId || pool?.sourceGoalId || pool?.goalId));
+  const quiz = state.quizzes.find((item) => item.id === (task.quizId || pool?.sourceQuizId));
+  return pool?.deadline || goal?.submissionDate || quiz?.date || "";
+}
+
+export function shouldShowTaskInToday(task, state, today) {
+  const deadline = getTaskScheduleDeadline(task, state);
+  if (isSubmissionTask(task, state)) {
+    return task.date <= today && !(task.submitted && deadline && deadline < today);
+  }
+  if (isQuizTask(task, state)) {
+    if (deadline) return task.date <= today && deadline >= today;
+    return task.date === today || (task.date < today && !task.completed && task.status !== "closed");
+  }
+  return task.date === today || (task.date < today && (
+    !task.completed && task.status !== "closed"
+  ));
+}
+
+export function shouldShowTaskInPast(task, state, today) {
+  const deadline = getTaskScheduleDeadline(task, state);
+  if (isSubmissionTask(task, state)) {
+    return Boolean(task.submitted && deadline && deadline < today);
+  }
+  if (isQuizTask(task, state)) {
+    return deadline ? deadline < today : (task.completed || task.status === "closed") && task.date !== today;
+  }
+  return (task.completed || task.status === "closed")
+    && task.date !== today
+    && (!isSubmissionTask(task, state) || Boolean(task.submitted));
+}
+
+export function isOverdueUnsubmittedSubmission(task, state, today) {
+  if (!isSubmissionTask(task, state) || task.submitted) return false;
+  const deadline = getTaskScheduleDeadline(task, state);
+  return Boolean(deadline && deadline < today);
+}
+
 export function reconcileInPeriodStatuses(pools, tasks, today) {
   let changed = false;
 
@@ -87,14 +151,26 @@ export function normalizeState(stored, createId) {
   const storedPeriodCount = Number(stored.settings?.periodCount);
   const tasks = Array.isArray(stored.tasks) ? stored.tasks : [];
   const pools = Array.isArray(stored.pools) ? stored.pools : [];
+  const quizzes = Array.isArray(stored.quizzes) ? stored.quizzes : [];
   pools.forEach((pool) => {
     pool.memo = typeof pool.memo === "string" ? pool.memo.slice(0, 2000) : "";
+  });
+  pools.forEach((pool) => {
+    const goal = goals.find((item) => item.id === (pool.sourceGoalId || pool.goalId));
+    const quiz = quizzes.find((item) => item.id === pool.sourceQuizId);
+    if (pool.kind !== "submission") {
+      if (quiz?.kind === "submission" || goal?.submissionDate) pool.kind = "submission";
+      else if (quiz) pool.kind = "quiz";
+    }
   });
   tasks.forEach((task) => {
     task.memo = typeof task.memo === "string" ? task.memo.slice(0, 2000) : "";
     task.carriedToDate = typeof task.carriedToDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(task.carriedToDate)
       ? task.carriedToDate
       : "";
+    task.submitted = Boolean(task.submitted);
+    if (isSubmissionTask(task, { pools, quizzes, goals })) task.kind = "submission";
+    else if (isQuizTask(task, { pools, quizzes })) task.kind = "quiz";
   });
   pools.forEach((pool) => {
     if (pool.scope === "長期計画の提出日" && pool.deadline) {
@@ -133,7 +209,7 @@ export function normalizeState(stored, createId) {
   return {
     events,
     goals,
-    quizzes: Array.isArray(stored.quizzes) ? stored.quizzes : [],
+    quizzes,
     pools,
     tasks,
     studyTimer,
