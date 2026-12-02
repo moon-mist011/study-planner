@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   isOverdueUnsubmittedSubmission,
@@ -9,16 +10,26 @@ import {
   shouldShowTaskInToday,
 } from "../modules/state-model.js";
 
-test("calculates lap progress from cumulative task records", () => {
+test("calculates unlimited lap progress from cumulative task records", () => {
   assert.deepEqual(
-    getLapProgress(11, 10, 3),
-    { lap: 2, lapCompleted: 1, lapSize: 10, laps: 3, total: 30, percent: 10, completed: 11 },
+    getLapProgress(11, 10),
+    { lap: 2, lapCompleted: 1, lapSize: 10, percent: 10, completed: 11 },
   );
-  assert.equal(getLapProgress(10, 10, 3).lap, 1);
-  assert.equal(getLapProgress(10, 10, 3).lapCompleted, 10);
-  assert.equal(getLapProgress(31, 10, 3).lap, 3);
-  assert.equal(getLapProgress(31, 10, 3).lapCompleted, 10);
-  assert.equal(getLapProgress(30, 10, 3).lap, 3);
+  assert.equal(getLapProgress(10, 10).lap, 1);
+  assert.equal(getLapProgress(10, 10).lapCompleted, 10);
+  assert.equal(getLapProgress(31, 10).lap, 4);
+  assert.equal(getLapProgress(31, 10).lapCompleted, 1);
+  assert.equal(getLapProgress(30, 10).lap, 3);
+  assert.equal(getLapProgress(30, 10).lapCompleted, 10);
+  assert.ok(getLapProgress(0, 10));
+});
+
+test("task cards contain lap progress bar and always-available completion control", () => {
+  const appSource = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+  assert.match(appSource, /task-lap-progress/);
+  assert.match(appSource, /class="progress-track"/);
+  assert.match(appSource, /aria-valuenow="\$\{lapProgress\.percent\}"/);
+  assert.match(appSource, /data-mark-task-complete/);
 });
 
 test("keeps a completed submission in today's tasks until submitted", () => {
@@ -51,6 +62,7 @@ test("preserves the independent daily todo marker when normalizing tasks", () =>
         id: "daily-1",
         dailyTodo: true,
         dailyTodoCompletedDates: ["2026-12-01", "invalid"],
+        total: 10,
       },
       { id: "pool-1", dailyTodo: "true" },
     ],
@@ -58,6 +70,7 @@ test("preserves the independent daily todo marker when normalizing tasks", () =>
 
   assert.equal(normalized.tasks[0].dailyTodo, true);
   assert.deepEqual(normalized.tasks[0].dailyTodoCompletedDates, ["2026-12-01"]);
+  assert.equal(normalized.tasks[0].total, 10);
   assert.equal(normalized.tasks[1].dailyTodo, false);
 });
 

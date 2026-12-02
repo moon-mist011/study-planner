@@ -4,35 +4,27 @@ export const MAX_SUBJECTS = 30;
 export const MAX_SUBJECT_LENGTH = 40;
 export const MAX_PERIOD_COUNT = 20;
 
-export function getLapProgress(completed, lapSize, targetLaps) {
+export function getLapProgress(completed, lapSize) {
   const cumulative = Number.isFinite(Number(completed)) ? Math.max(0, Number(completed)) : 0;
   const size = Number.isSafeInteger(Number(lapSize)) && Number(lapSize) > 0 ? Number(lapSize) : 0;
-  const laps = Number.isSafeInteger(Number(targetLaps)) && Number(targetLaps) > 0 ? Number(targetLaps) : 0;
-  if (!size || !laps) return null;
+  if (!size) return null;
 
-  const total = size * laps;
-  const capped = Math.min(total, cumulative);
-  if (capped >= total) {
-    return { lap: laps, lapCompleted: size, lapSize: size, laps, total, percent: 100, completed: capped };
+  if (cumulative === 0) {
+    return { lap: 1, lapCompleted: 0, lapSize: size, percent: 0, completed: 0 };
   }
-  if (capped === 0) {
-    return { lap: 1, lapCompleted: 0, lapSize: size, laps, total, percent: 0, completed: 0 };
+  if (cumulative % size === 0) {
+    const lap = cumulative / size;
+    return { lap, lapCompleted: size, lapSize: size, percent: 100, completed: cumulative };
   }
 
-  if (capped % size === 0) {
-    const lap = capped / size;
-    return { lap, lapCompleted: size, lapSize: size, laps, total, percent: 100, completed: capped };
-  }
-  const lap = Math.floor(capped / size) + 1;
-  const lapCompleted = capped % size;
+  const lap = Math.floor(cumulative / size) + 1;
+  const lapCompleted = cumulative % size;
   return {
     lap,
     lapCompleted,
     lapSize: size,
-    laps,
-    total,
     percent: Math.round((lapCompleted / size) * 100),
-    completed: capped,
+    completed: cumulative,
   };
 }
 
@@ -205,6 +197,8 @@ export function normalizeState(stored, createId) {
   });
   tasks.forEach((task) => {
     task.memo = typeof task.memo === "string" ? task.memo.slice(0, 2000) : "";
+    const total = Number(task.total);
+    task.total = Number.isSafeInteger(total) && total > 0 ? total : 0;
     task.dailyTodo = task.dailyTodo === true;
     task.dailyTodoCompletedDates = Array.isArray(task.dailyTodoCompletedDates)
       ? task.dailyTodoCompletedDates.filter((date) => typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date))

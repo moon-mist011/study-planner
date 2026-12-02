@@ -459,10 +459,11 @@
           <label>タスク名<input name="title" type="text" maxlength="80" placeholder="例：英単語帳" /></label>
           <div class="form-row">
             <label>科目
-              <select name="subject"></select>
+              <select name="subject" required></select>
             </label>
             <label>単位 <span class="optional">(任意)</span><input name="unit" maxlength="12" placeholder="例：語、ページ" /></label>
           </div>
+          <label>全体量（1周）<input name="total" type="number" min="1" step="1" required /></label>
         </div>
         <label>メモ <span class="optional">(任意)</span><textarea name="memo" maxlength="2000" rows="3" placeholder="このタスクについてのメモ"></textarea></label>
         <p class="form-hint">全体量と実績量を記録し、登録時に最低量は設定しません。</p>
