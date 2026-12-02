@@ -19,6 +19,7 @@ import {
   isOverdueUnsubmittedSubmission,
   isSubmissionTask,
   isTaskCompletedOnDate,
+  isTaskMinimumAchieved,
   normalizeState,
   reconcileInPeriodStatuses,
   shouldShowTaskInPast,
@@ -711,7 +712,7 @@ function getFilteredStudySecondsForDate(date, subjectSection = "calendar") {
 }
 
 function hasRecordedAmountForDate(date) {
-  return state.tasks.some((task) => getTaskStudyRecordOnDate(task, date).amount > 0);
+  return state.tasks.some((task) => isTaskMinimumAchieved(task, getTaskStudyRecordOnDate(task, date).amount));
 }
 
 function studyHeatLevel(seconds) {
@@ -3052,10 +3053,6 @@ function commitTaskRecord(taskId, amount, complete) {
     if (amount > 0) {
       task.studyLogs ||= [];
       task.studyLogs.push({ date: today, seconds: 0, amount });
-    }
-    if (complete) {
-      task.dailyTodoCompletedDates ||= [];
-      if (!task.dailyTodoCompletedDates.includes(today)) task.dailyTodoCompletedDates.push(today);
     }
   } else {
     task.completed = complete;

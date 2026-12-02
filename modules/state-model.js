@@ -97,6 +97,16 @@ export function isTaskCompletedOnDate(task, date) {
     || (task.date === date && Boolean(task.completed));
 }
 
+export function isTaskMinimumAchieved(task, amount) {
+  const recorded = Number(amount);
+  const minimum = Number(task.minimum || 0);
+  return !task.dailyTodo
+    && Number.isFinite(recorded)
+    && Number.isFinite(minimum)
+    && recorded > 0
+    && recorded >= minimum;
+}
+
 export function shouldShowTaskInPast(task, state, today) {
   if (task.dailyTodo) {
     return (task.dailyTodoCompletedDates || []).some((date) => date < today);

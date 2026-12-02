@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   isOverdueUnsubmittedSubmission,
   isTaskCompletedOnDate,
+  isTaskMinimumAchieved,
   normalizeState,
   getLapProgress,
   shouldShowTaskInPast,
@@ -135,6 +136,21 @@ test("tracks a daily todo's completion separately for each date", () => {
   assert.equal(isTaskCompletedOnDate(task, "2026-12-01"), true);
   assert.equal(isTaskCompletedOnDate(task, "2026-12-02"), true);
   assert.equal(isTaskCompletedOnDate(task, "2026-12-03"), false);
+});
+
+test("calendar amount markers require a non-daily task to meet its minimum", () => {
+  assert.equal(isTaskMinimumAchieved({ minimum: 5 }, 4), false);
+  assert.equal(isTaskMinimumAchieved({ minimum: 5 }, 5), true);
+  assert.equal(isTaskMinimumAchieved({ minimum: 5 }, 0), false);
+  assert.equal(isTaskMinimumAchieved({ dailyTodo: true, minimum: 0 }, 5), false);
+});
+
+test("recording a daily todo does not update its completion dates", () => {
+  const appSource = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+  const recordCommit = appSource.match(/function commitTaskRecord\(taskId, amount, complete\) \{[\s\S]*?\n\}/)?.[0];
+
+  assert.ok(recordCommit);
+  assert.doesNotMatch(recordCommit, /dailyTodoCompletedDates/);
 });
 
 test("recognizes submission tasks created from either a linked pool or a long-term goal", () => {
