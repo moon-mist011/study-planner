@@ -58,10 +58,22 @@
           <p>週間プールから、今日取り組むものを選びましょう。</p>
           <a class="text-link" href="#weekly-pools">週間プールを見る <span aria-hidden="true">↓</span></a>
         </div>
+        <div class="daily-todos-section" id="daily-todos" aria-labelledby="daily-todos-heading">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">DAILY</p>
+              <h3 id="daily-todos-heading">日々のToDo</h3>
+            </div>
+            <button class="button button-secondary button-small" type="button" data-add-daily-todo>
+              <span aria-hidden="true">＋</span> 今日のタスクを追加
+            </button>
+          </div>
+          <div class="card-list" id="daily-todo-list"></div>
+          <p class="muted-empty" id="daily-todo-empty">単語帳など、週間プールを使わない今日のタスクを追加できます。</p>
+        </div>
       </section>
 
       <nav class="section-jump-nav" aria-label="ホームの各セクションへ移動">
-        <a class="button button-secondary button-small" href="#today-tasks">今日のToDo</a>
         <a class="button button-secondary button-small" href="#weekly-pools">週間プール</a>
         <a class="button button-secondary button-small" href="#events-long-term">イベント・長期計画</a>
         <a class="button button-secondary button-small" href="#quiz-schedule">小テスト・提出物</a>
@@ -443,6 +455,15 @@
         </div>
         <p class="modal-description" id="task-pool-title"></p>
         <input type="hidden" name="poolId" />
+        <div id="task-daily-fields" hidden>
+          <label>タスク名<input name="title" type="text" maxlength="80" placeholder="例：英単語帳" /></label>
+          <div class="form-row">
+            <label>科目
+              <select name="subject"></select>
+            </label>
+            <label>単位 <span class="optional">(任意)</span><input name="unit" maxlength="12" placeholder="例：語、ページ" /></label>
+          </div>
+        </div>
         <label>今日やる最低量<input name="minimum" type="number" min="1" step="1" value="1" required /></label>
         <div class="quick-amounts" data-target="minimum">
           <button type="button" data-add="1">＋1</button><button type="button" data-add="5">＋5</button><button type="button" data-add="10">＋10</button>

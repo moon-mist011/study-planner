@@ -50,6 +50,9 @@ h1 span { color: var(--green); }
 .stat-caption { color: #7c8981; font-size: 10px; }
 .panel { padding: 24px; background: var(--white); border: 1px solid #edf0ea; border-radius: 16px; box-shadow: 0 3px 14px rgba(38,63,49,.025); }
 .today-section { margin-bottom: 20px; scroll-margin-top: 78px; }
+.daily-todos-section { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--line); }
+.daily-todos-section .section-heading { margin-bottom: 12px; }
+.daily-todos-section h3 { margin: 0; font-size: 15px; }
 .section-jump-nav { display: flex; gap: 8px; margin: -4px 0 20px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
 .section-jump-nav a { display: inline-flex; min-width: max-content; flex: 1 0 auto; align-items: center; justify-content: center; text-decoration: none; }
 .dashboard-grid .panel, .past-tasks-section { scroll-margin-top: 78px; }
@@ -385,6 +388,7 @@ button.calendar-cell:hover { background: #f7faf6; }
   .welcome-copy { max-width: 220px; font-size: 11px; }
   .panel { padding: 18px 15px; border-radius: 13px; }
   .today-section { margin-bottom: 14px; }
+  .daily-todos-section { margin-top: 18px; padding-top: 16px; }
   .dashboard-grid { grid-template-columns: 1fr; gap: 14px; }
   .mini-calendar { display: none; }
   .past-tasks-section { margin-top: 14px; }

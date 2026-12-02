@@ -30,6 +30,18 @@ test("keeps a completed submission in today's tasks until submitted", () => {
   assert.equal(isOverdueUnsubmittedSubmission(task, state, "2026-12-02"), false);
 });
 
+test("preserves the independent daily todo marker when normalizing tasks", () => {
+  const normalized = normalizeState({
+    tasks: [
+      { id: "daily-1", dailyTodo: true },
+      { id: "pool-1", dailyTodo: "true" },
+    ],
+  }, () => "legacy-event");
+
+  assert.equal(normalized.tasks[0].dailyTodo, true);
+  assert.equal(normalized.tasks[1].dailyTodo, false);
+});
+
 test("recognizes submission tasks created from either a linked pool or a long-term goal", () => {
   const state = {
     quizzes: [],
