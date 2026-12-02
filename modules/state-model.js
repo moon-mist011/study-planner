@@ -4,6 +4,38 @@ export const MAX_SUBJECTS = 30;
 export const MAX_SUBJECT_LENGTH = 40;
 export const MAX_PERIOD_COUNT = 20;
 
+export function getLapProgress(completed, lapSize, targetLaps) {
+  const cumulative = Number.isFinite(Number(completed)) ? Math.max(0, Number(completed)) : 0;
+  const size = Number.isSafeInteger(Number(lapSize)) && Number(lapSize) > 0 ? Number(lapSize) : 0;
+  const laps = Number.isSafeInteger(Number(targetLaps)) && Number(targetLaps) > 0 ? Number(targetLaps) : 0;
+  if (!size || !laps) return null;
+
+  const total = size * laps;
+  const capped = Math.min(total, cumulative);
+  if (capped >= total) {
+    return { lap: laps, lapCompleted: size, lapSize: size, laps, total, percent: 100, completed: capped };
+  }
+  if (capped === 0) {
+    return { lap: 1, lapCompleted: 0, lapSize: size, laps, total, percent: 0, completed: 0 };
+  }
+
+  if (capped % size === 0) {
+    const lap = capped / size;
+    return { lap, lapCompleted: size, lapSize: size, laps, total, percent: 100, completed: capped };
+  }
+  const lap = Math.floor(capped / size) + 1;
+  const lapCompleted = capped % size;
+  return {
+    lap,
+    lapCompleted,
+    lapSize: size,
+    laps,
+    total,
+    percent: Math.round((lapCompleted / size) * 100),
+    completed: capped,
+  };
+}
+
 const DEFAULT_SUBJECTS = ["古漢", "現代文", "数学", "英語", "物理", "化学", "歴史", "地理", "公共"];
 const DEFAULT_PERIOD_COUNT = 5;
 

@@ -21,7 +21,7 @@ export function initializeAnalytics({
     <h2>学習分析</h2>
     <button class="icon-button" type="button" data-close-dialog aria-label="閉じる">×</button>
   </div>
-  <label>累計学習時間
+  <label>累計学習時間・実施量
     <select data-analytics-goal></select>
   </label>
   <div data-analytics-body></div>`;
@@ -174,6 +174,82 @@ export function initializeAnalytics({
     <div class="analytics-day-detail" aria-live="polite"></div>`;
   }
 
+  function getAnalyticsAmountRecords(eventId) {
+    const state = getState();
+    const records = [];
+    state.tasks.forEach((task) => {
+      if (eventId && getTaskEventId(task) !== eventId) return;
+      (task.studyLogs || []).forEach((log) => {
+        if (log.amount > 0) records.push({ date: log.date, amount: log.amount });
+      });
+      if (!task.dailyTodo && task.actual > 0 && task.date) {
+        const logged = (task.studyLogs || []).reduce((total, log) => total + (log.amount || 0), 0);
+        const legacyAmount = Math.max(0, task.actual - logged);
+        if (legacyAmount > 0) records.push({ date: task.date, amount: legacyAmount });
+      }
+    });
+    return records;
+  }
+
+  function renderAnalyticsAmountTrend(records, eventId) {
+    const today = getToday();
+    const daily = new Map();
+    records.forEach((record) => {
+      daily.set(record.date, (daily.get(record.date) || 0) + record.amount);
+    });
+    if (!daily.size) return '<p class="muted-empty">実施量の記録はまだありません。</p>';
+
+    const dates = [...daily.keys()].sort();
+    const start = dates[0];
+    const lastDate = dates[dates.length - 1] > today ? dates[dates.length - 1] : today;
+    const days = [];
+    let cumulative = 0;
+    for (let date = start; date <= lastDate; date = shiftDate(date, 1)) {
+      cumulative += daily.get(date) || 0;
+      days.push({ date, amount: cumulative });
+    }
+
+    const state = getState();
+    const target = state.goals
+      .filter((goal) => !eventId || goal.eventId === eventId)
+      .reduce((total, goal) => total + (goal.total || 0) * (goal.laps || 0), 0);
+    const maxAmount = Math.max(target, ...days.map((day) => day.amount), 1);
+    const stepAmount = Math.max(1, Math.ceil(maxAmount / 5));
+    const topAmount = Math.ceil(maxAmount / stepAmount) * stepAmount;
+    const spacing = 40;
+    const padding = 24;
+    const top = 12;
+    const bottom = 162;
+    const height = 196;
+    const width = padding * 2 + (days.length - 1) * spacing;
+    const x = (index) => padding + index * spacing;
+    const y = (amount) => bottom - (amount / topAmount) * (bottom - top);
+    const line = days.map((day, index) => `${x(index)},${y(day.amount)}`).join(" ");
+    const gridLines = Array.from({ length: 6 }, (_, index) => {
+      const amount = topAmount * index / 5;
+      return `<line class="analytics-grid-line" x1="0" x2="${width}" y1="${y(amount)}" y2="${y(amount)}" />`;
+    }).join("");
+    const points = days.map((day, index) => {
+      const showYear = index === 0 || day.date.endsWith("-01-01");
+      return `<text x="${x(index)}" y="178" text-anchor="middle">${formatDate(day.date)}</text>
+      ${showYear ? `<text x="${x(index)}" y="191" text-anchor="middle">${day.date.slice(0, 4)}</text>` : ""}
+      <circle class="analytics-dot" cx="${x(index)}" cy="${y(day.amount)}" r="3.5"><title>${formatDate(day.date)}：累計 ${day.amount}</title></circle>`;
+    }).join("");
+
+    return `<div class="analytics-chart">
+      <svg class="analytics-axis" width="52" height="${height}" aria-hidden="true"></svg>
+      <div class="analytics-chart-scroll" tabindex="0">
+        <svg width="${width}" height="${height}" role="img" aria-label="実施量の累計折れ線グラフ">
+          ${gridLines}
+          <line class="analytics-line" x1="0" x2="${width}" y1="${y(target)}" y2="${y(target)}" />
+          <polyline class="analytics-line" points="${line}" />
+          ${points}
+        </svg>
+      </div>
+    </div>
+    <p class="form-hint">折れ線は累計実施量、横線は全周回を含む目標量 ${target} です。</p>`;
+  }
+
   function renderAnalyticsHabits(records) {
     const today = getToday();
     const pastRecords = records.filter((record) => record.date <= today);
@@ -204,15 +280,17 @@ export function initializeAnalytics({
   function renderAnalytics() {
     const eventId = analyticsDialog.querySelector("[data-analytics-goal]").value;
     const records = getAnalyticsRecords(eventId);
+    const amountRecords = getAnalyticsAmountRecords(eventId);
     const body = analyticsDialog.querySelector("[data-analytics-body]");
     const total = `<p class="analytics-total">${formatDuration(sumSeconds(records))}</p>`;
-    body.innerHTML = records.length
+    body.innerHTML = (records.length || amountRecords.length)
       ? `${total}
-      <h3>科目別学習時間</h3>${renderAnalyticsPie(records)}
+      ${records.length ? `<h3>科目別学習時間</h3>${renderAnalyticsPie(records)}
       <h3>期間比較</h3>${renderAnalyticsComparison(records)}
       <h3>日別の学習時間の推移</h3>${renderAnalyticsTrend(records)}
-      <h3>学習習慣</h3>${renderAnalyticsHabits(records)}`
-      : `${total}<p class="muted-empty">学習時間の記録はまだありません。</p>`;
+      <h3>学習習慣</h3>${renderAnalyticsHabits(records)}` : ""}
+      <h3>実施量の累計（全周回込み）</h3>${renderAnalyticsAmountTrend(amountRecords, eventId)}`
+      : `${total}<p class="muted-empty">学習時間と実施量の記録はまだありません。</p>`;
     requestAnimationFrame(() => {
       const scroll = body.querySelector(".analytics-chart-scroll");
       if (scroll) scroll.scrollLeft = scroll.scrollWidth;

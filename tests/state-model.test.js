@@ -4,9 +4,22 @@ import {
   isOverdueUnsubmittedSubmission,
   isTaskCompletedOnDate,
   normalizeState,
+  getLapProgress,
   shouldShowTaskInPast,
   shouldShowTaskInToday,
 } from "../modules/state-model.js";
+
+test("calculates lap progress from cumulative task records", () => {
+  assert.deepEqual(
+    getLapProgress(11, 10, 3),
+    { lap: 2, lapCompleted: 1, lapSize: 10, laps: 3, total: 30, percent: 10, completed: 11 },
+  );
+  assert.equal(getLapProgress(10, 10, 3).lap, 1);
+  assert.equal(getLapProgress(10, 10, 3).lapCompleted, 10);
+  assert.equal(getLapProgress(31, 10, 3).lap, 3);
+  assert.equal(getLapProgress(31, 10, 3).lapCompleted, 10);
+  assert.equal(getLapProgress(30, 10, 3).lap, 3);
+});
 
 test("keeps a completed submission in today's tasks until submitted", () => {
   const task = {
