@@ -273,3 +273,21 @@ export function normalizeState(stored, createId) {
     },
   };
 }
+
+export function mergeGuestState(accountState, guestState, createId) {
+  const mergeById = (accountItems, guestItems) => {
+    const items = new Map(accountItems.map((item) => [item.id, item]));
+    guestItems.forEach((item) => items.set(item.id, item));
+    return [...items.values()];
+  };
+  return normalizeState({
+    ...accountState,
+    events: mergeById(accountState.events, guestState.events),
+    goals: mergeById(accountState.goals, guestState.goals),
+    quizzes: mergeById(accountState.quizzes, guestState.quizzes),
+    pools: mergeById(accountState.pools, guestState.pools),
+    tasks: mergeById(accountState.tasks, guestState.tasks),
+    studyTimer: guestState.studyTimer || accountState.studyTimer,
+    settings: guestState.settings,
+  }, createId);
+}

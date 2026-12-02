@@ -5,11 +5,43 @@ import {
   isOverdueUnsubmittedSubmission,
   isTaskCompletedOnDate,
   isTaskMinimumAchieved,
+  mergeGuestState,
   normalizeState,
   getLapProgress,
   shouldShowTaskInPast,
   shouldShowTaskInToday,
 } from "../modules/state-model.js";
+
+test("merges guest planner data into an account without replacing unrelated cloud items", () => {
+  const accountState = {
+    events: [{ id: "cloud-event", title: "クラウドのイベント" }],
+    goals: [],
+    quizzes: [],
+    pools: [],
+    tasks: [{ id: "shared-task", title: "クラウドのタスク" }],
+    studyTimer: null,
+    settings: { subjects: ["クラウド科目"], periodCount: 6 },
+  };
+  const guestState = {
+    events: [{ id: "guest-event", title: "ゲストのイベント" }],
+    goals: [],
+    quizzes: [],
+    pools: [],
+    tasks: [
+      { id: "guest-task", title: "ゲストのタスク" },
+      { id: "shared-task", title: "連携側の同一ID" },
+    ],
+    studyTimer: null,
+    settings: { subjects: ["ゲスト科目"], periodCount: 4 },
+  };
+
+  const merged = mergeGuestState(accountState, guestState, () => "generated-event");
+
+  assert.deepEqual(merged.events.map((event) => event.id), ["cloud-event", "guest-event"]);
+  assert.deepEqual(merged.tasks.map((task) => task.id), ["shared-task", "guest-task"]);
+  assert.equal(merged.tasks[0].title, "連携側の同一ID");
+  assert.deepEqual(merged.settings, { subjects: ["ゲスト科目"], periodCount: 4 });
+});
 
 test("calculates unlimited lap progress from cumulative task records", () => {
   assert.deepEqual(

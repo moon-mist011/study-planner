@@ -31,11 +31,21 @@
         <h1 id="auth-heading">ログイン / 新規登録</h1>
         <p class="auth-message" id="auth-message" role="status" aria-live="polite">認証状態を確認しています。</p>
         <button class="button button-primary auth-sign-in" type="button" data-google-sign-in disabled>Googleでログイン / 新規登録</button>
+        <button class="button button-secondary auth-sign-in" type="button" data-guest-sign-in>ゲストとして利用</button>
+        <p class="form-hint auth-guest-hint">ゲストのデータはこのブラウザに保存されます。設定画面からGoogleアカウントと連携できます。</p>
         <button class="button button-quiet auth-sign-in" type="button" data-auth-retry hidden>データを再読み込み</button>
       </section>
     </main>
 
     <main class="page-shell" id="dashboard" hidden>
+      <aside class="guest-warning" id="guest-warning" role="status" aria-label="ゲスト利用時の注意" hidden>
+        <div class="guest-warning-main">
+          <p>警告：ゲストデータはブラウザのデータ削除などで消える可能性があり、複数端末では利用できません。Googleアカウントと連携してください。</p>
+          <button class="button guest-warning-login" type="button" data-guest-warning-sign-in>Googleでログイン</button>
+        </div>
+        <p class="guest-warning-status" data-guest-warning-status role="status" aria-live="polite"></p>
+        <button class="text-button guest-warning-dismiss" type="button" data-guest-warning-dismiss>非表示</button>
+      </aside>
       <div class="sync-error" id="sync-error" role="alert" hidden>
         <span id="sync-error-message"></span>
         <button class="text-button" type="button" id="retry-sync">再同期</button>
@@ -328,13 +338,22 @@
           <p class="form-error" aria-live="polite"></p>
           <div class="modal-actions"><button class="button button-quiet" type="button" data-settings-home>キャンセル</button><button class="button button-primary" type="submit">設定を保存</button></div>
         </form>
+        <section class="settings-backup settings-account" aria-labelledby="settings-account-title">
+          <h2 id="settings-account-title">アカウント</h2>
+          <div data-guest-connect>
+            <p class="form-hint">現在はゲストとして利用中です。Googleアカウントと連携すると、計画と学習記録をクラウドに保存して他の端末でも利用できます。</p>
+            <button class="button button-secondary" type="button" data-connect-google>Googleアカウントと連携</button>
+            <p class="form-hint" data-connect-google-status role="status" aria-live="polite"></p>
+          </div>
+          <p class="form-hint" data-google-connected hidden>Googleアカウントと連携済みです。データはクラウドに同期されます。</p>
+        </section>
         <section class="settings-backup" aria-labelledby="settings-backup-title">
           <h2 id="settings-backup-title">データのバックアップ</h2>
           <p class="form-hint">学習記録を含むすべてのデータをJSONファイルに書き出します。科目や記録を変更・削除する前に保存してください。</p>
           <button class="button button-secondary" type="button" data-export-backup>データを書き出す</button>
           <p class="form-hint" data-backup-status role="status" aria-live="polite"></p>
         </section>
-        <section class="settings-backup settings-danger-zone" aria-labelledby="account-delete-title">
+        <section class="settings-backup settings-danger-zone" aria-labelledby="account-delete-title" data-account-delete-section>
           <h2 id="account-delete-title">アカウントの削除</h2>
           <p class="form-hint">Firebaseアカウントとクラウド上の計画・学習記録を削除します。取り消せません。必要なデータは先にJSONバックアップを保存してください。</p>
           <button class="button button-secondary" type="button" data-delete-account>アカウントとデータを削除</button>

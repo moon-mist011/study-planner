@@ -20,6 +20,7 @@ import {
   isSubmissionTask,
   isTaskCompletedOnDate,
   isTaskMinimumAchieved,
+  mergeGuestState,
   normalizeState,
   reconcileInPeriodStatuses,
   shouldShowTaskInPast,
@@ -37,6 +38,8 @@ import {
 const LEGACY_STORAGE_KEY = "study-agile-state-v1";
 const STORAGE_KEY_PREFIX = "study-agile-state-v1:";
 const PENDING_WRITE_PREFIX = "study-agile-pending-write-v1:";
+const GUEST_STORAGE_KEY = "study-planner-guest-state-v1";
+const GUEST_MIGRATION_KEY = "study-planner-guest-migration-pending-v1";
 const FIREBASE_VERSION = "11.10.0";
 function svgIcon(paths) {
   return `<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${paths}</svg>`;
@@ -61,9 +64,14 @@ const elements = {
   authUser: document.querySelector("#auth-user"),
   syncStatus: document.querySelector("#sync-status"),
   signInButtons: document.querySelectorAll("[data-google-sign-in]"),
+  guestSignInButton: document.querySelector("[data-guest-sign-in]"),
   signOutButton: document.querySelector("#google-sign-out"),
   retryButton: document.querySelector("[data-auth-retry]"),
   dashboard: document.querySelector("#dashboard"),
+  guestWarning: document.querySelector("#guest-warning"),
+  guestWarningSignInButton: document.querySelector("[data-guest-warning-sign-in]"),
+  guestWarningDismissButton: document.querySelector("[data-guest-warning-dismiss]"),
+  guestWarningStatus: document.querySelector("[data-guest-warning-status]"),
   syncError: document.querySelector("#sync-error"),
   syncErrorMessage: document.querySelector("#sync-error-message"),
   retrySyncButton: document.querySelector("#retry-sync"),
@@ -103,6 +111,11 @@ const elements = {
   settingsView: document.querySelector("#settings-view"),
   settingsDialog: document.querySelector("#settings-view"),
   settingsSubjects: document.querySelector("#settings-subject-list"),
+  guestConnectSection: document.querySelector("[data-guest-connect]"),
+  googleConnected: document.querySelector("[data-google-connected]"),
+  connectGoogleButton: document.querySelector("[data-connect-google]"),
+  connectGoogleStatus: document.querySelector("[data-connect-google-status]"),
+  accountDeleteSection: document.querySelector("[data-account-delete-section]"),
   menuDialog: document.querySelector("#menu-dialog"),
   bottomNav: document.querySelector(".bottom-nav"),
   calendarView: document.querySelector("#calendar-view"),
@@ -155,6 +168,8 @@ let pendingTaskRecord = null;
 let selectingRecordingTask = false;
 let recordingEndTaskId = null;
 let currentUser = null;
+let isGuest = false;
+let guestWarningDismissed = false;
 let firebaseAuth = null;
 let firebaseAuthApi = null;
 let firestoreDb = null;
@@ -180,7 +195,7 @@ function readLocalState(key) {
 }
 
 function saveState({ deferRender = false } = {}) {
-  if (accountDeletionInProgress || !currentUser || !firestoreStateRef) {
+  if (accountDeletionInProgress || (!isGuest && (!currentUser || !firestoreStateRef))) {
     console.error("ログイン状態を確認できないため、データを保存できません。");
     return false;
   }
@@ -188,6 +203,18 @@ function saveState({ deferRender = false } = {}) {
     state.studyTimer = null;
   }
   const updatedAt = Date.now();
+  if (isGuest) {
+    try {
+      localStorage.setItem(GUEST_STORAGE_KEY, JSON.stringify(state));
+    } catch (error) {
+      console.error("ゲストデータをこのブラウザに保存できませんでした。", error);
+      setAuthMessage("このブラウザにデータを保存できませんでした。空き容量とブラウザの設定を確認してください。", true);
+      return false;
+    }
+    if (!deferRender) render();
+    setAuthMessage("ゲスト利用中・このブラウザに保存");
+    return true;
+  }
   try {
     localStorage.setItem(`${STORAGE_KEY_PREFIX}${currentUser.uid}`, JSON.stringify(state));
     localStorage.setItem(`${PENDING_WRITE_PREFIX}${currentUser.uid}`, String(updatedAt));
@@ -280,16 +307,20 @@ function setAuthenticatedView(isReady) {
   elements.recordingView.hidden = true;
   elements.settingsView.hidden = true;
   document.body.classList.remove("recording-fullscreen");
-  elements.authUser.hidden = !currentUser;
-  elements.authUser.textContent = currentUser?.displayName || currentUser?.email || "";
+  elements.guestWarning.hidden = !isGuest || guestWarningDismissed;
+  elements.authUser.hidden = !currentUser && !isGuest;
+  elements.authUser.textContent = isGuest ? "ゲスト" : currentUser?.displayName || currentUser?.email || "";
   elements.authUser.title = currentUser?.email || "";
-  elements.syncStatus.hidden = !currentUser;
+  elements.syncStatus.hidden = !currentUser && !isGuest;
   elements.signOutButton.hidden = !currentUser;
+  elements.guestConnectSection.hidden = !isGuest;
+  elements.googleConnected.hidden = !currentUser;
+  elements.accountDeleteSection.hidden = !currentUser;
   elements.signInButtons.forEach((button) => {
-    button.hidden = Boolean(currentUser);
+    button.hidden = Boolean(currentUser) || isGuest;
     button.disabled = !firebaseAuth || Boolean(currentUser);
   });
-  elements.retryButton.hidden = !currentUser || isReady;
+  elements.retryButton.hidden = (!currentUser && !isGuest) || isReady;
 }
 const authLoader = document.createElement("div");
 authLoader.className = "auth-loader";
@@ -330,13 +361,18 @@ async function loadUserState(user) {
   const generation = ++authLoadGeneration;
   let loadStage = "Firestoreのドキュメント参照を作成";
   let taskProgressReconciled = false;
+  let guestState = null;
   currentUser = user;
+  isGuest = false;
   firestoreStateRef = null;
   state = emptyState();
   setAuthenticatedView(false);
   setLoader("loading");
   setAuthMessage("アカウントのデータを読み込んでいます。");
   try {
+    guestState = localStorage.getItem(GUEST_MIGRATION_KEY) === "true"
+      ? readLocalState(GUEST_STORAGE_KEY)
+      : null;
     const stateRef = firestoreApi.doc(firestoreDb, "users", user.uid, "planner", "state");
     loadStage = "Firestoreからユーザーデータを取得";
     const remoteSnapshot = await firestoreApi.getDoc(stateRef);
@@ -384,6 +420,10 @@ async function loadUserState(user) {
         }
       }
     }
+    if (guestState) {
+      state = mergeGuestState(state, guestState, createId);
+      shouldSeedCloud = true;
+    }
     taskProgressReconciled = state.pools.reduce(
       (changed, pool) => syncTaskProgress(pool.id) || changed,
       false,
@@ -405,6 +445,15 @@ async function loadUserState(user) {
       if (legacyDataPendingMigration) {
         removeLegacyData();
         legacyDataPendingMigration = false;
+      }
+      if (guestState) {
+        try {
+          localStorage.removeItem(GUEST_STORAGE_KEY);
+          localStorage.removeItem(GUEST_MIGRATION_KEY);
+        } catch (error) {
+          console.error("Google連携後の移行状態をブラウザから削除できませんでした。", error);
+          elements.googleConnected.textContent = "Googleアカウントと連携済みです。クラウドへの移行は完了しましたが、ブラウザ内のゲストデータを削除できませんでした。";
+        }
       }
     }
   } catch (error) {
@@ -439,7 +488,7 @@ async function loadUserState(user) {
 
 async function initializeAuth() {
   if (!isFirebaseConfigured()) {
-    setAuthMessage("Firebaseの設定が必要です。READMEの「Firebaseの設定」を参照してください。", true);
+    setAuthMessage("GoogleログインにはFirebaseの設定が必要です。ゲストとしての利用は可能です。", true);
     return;
   }
   try {
@@ -457,14 +506,16 @@ async function initializeAuth() {
     firestoreApi = dbApi;
     elements.signInButtons.forEach((button) => { button.disabled = false; });
     setAuthMessage(`Googleアカウントでログインしてください。
-初回利用時は自動で新規登録されます。`);
+初回利用時は自動で新規登録されます。ゲスト利用もできます。`);
     authApi.onAuthStateChanged(firebaseAuth, (user) => {
       if (user) {
         loadUserState(user);
       } else {
+        if (isGuest) return;
         setLoader("hidden");
         authLoadGeneration += 1;
         currentUser = null;
+        isGuest = false;
         firestoreStateRef = null;
         cloudStudyRecordsByUser.clear();
         state = emptyState();
@@ -472,7 +523,7 @@ async function initializeAuth() {
         elements.calendarView.hidden = true;
         setAuthenticatedView(false);
         setAuthMessage(`Googleアカウントでログインしてください。
-初回利用時は自動で新規登録されます。`);
+初回利用時は自動で新規登録されます。ゲスト利用もできます。`);
       }
     });
   } catch (error) {
@@ -497,6 +548,53 @@ elements.signInButtons.forEach((button) => {
       });
     }
   });
+});
+
+elements.guestSignInButton.addEventListener("click", () => {
+  try {
+    state = readLocalState(GUEST_STORAGE_KEY) || emptyState();
+    currentUser = null;
+    firestoreStateRef = null;
+    isGuest = true;
+    guestWarningDismissed = false;
+    setAuthenticatedView(true);
+    setAuthMessage("ゲスト利用中・このブラウザに保存");
+    const schedulesMoved = moveDueSchedulesToPools();
+    const pastTasksCompleted = completeAchievedPastTasks();
+    if (schedulesMoved || pastTasksCompleted) saveState();
+    else render();
+  } catch (error) {
+    console.error("ゲストデータを読み込めませんでした。", error);
+    setAuthMessage("ゲストデータを読み込めませんでした。このブラウザの保存状態を確認してください。", true);
+  }
+});
+
+async function connectGuestToGoogle(statusElement) {
+  if (!firebaseAuth || !firebaseAuthApi) {
+    statusElement.textContent = "Google連携にはFirebaseの設定が必要です。READMEの設定手順を確認してください。";
+    return;
+  }
+  elements.connectGoogleButton.disabled = true;
+  elements.guestWarningSignInButton.disabled = true;
+  statusElement.textContent = "Googleアカウントに接続しています。";
+  try {
+    localStorage.setItem(GUEST_STORAGE_KEY, JSON.stringify(state));
+    localStorage.setItem(GUEST_MIGRATION_KEY, "true");
+    await firebaseAuthApi.signInWithPopup(firebaseAuth, new firebaseAuthApi.GoogleAuthProvider());
+  } catch (error) {
+    console.error("Googleアカウントとの連携に失敗しました。", error);
+    statusElement.textContent = "Google連携に失敗しました。ゲストデータはこのブラウザに保存されています。もう一度お試しください。";
+  } finally {
+    elements.connectGoogleButton.disabled = false;
+    elements.guestWarningSignInButton.disabled = false;
+  }
+}
+
+elements.connectGoogleButton.addEventListener("click", () => connectGuestToGoogle(elements.connectGoogleStatus));
+elements.guestWarningSignInButton.addEventListener("click", () => connectGuestToGoogle(elements.guestWarningStatus));
+elements.guestWarningDismissButton.addEventListener("click", () => {
+  guestWarningDismissed = true;
+  elements.guestWarning.hidden = true;
 });
 
 elements.signOutButton.addEventListener("click", async () => {
