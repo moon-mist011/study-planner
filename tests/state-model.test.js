@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   isOverdueUnsubmittedSubmission,
+  isTaskCompletedOnDate,
   normalizeState,
   shouldShowTaskInPast,
   shouldShowTaskInToday,
@@ -33,13 +34,45 @@ test("keeps a completed submission in today's tasks until submitted", () => {
 test("preserves the independent daily todo marker when normalizing tasks", () => {
   const normalized = normalizeState({
     tasks: [
-      { id: "daily-1", dailyTodo: true },
+      {
+        id: "daily-1",
+        dailyTodo: true,
+        dailyTodoCompletedDates: ["2026-12-01", "invalid"],
+      },
       { id: "pool-1", dailyTodo: "true" },
     ],
   }, () => "legacy-event");
 
   assert.equal(normalized.tasks[0].dailyTodo, true);
+  assert.deepEqual(normalized.tasks[0].dailyTodoCompletedDates, ["2026-12-01"]);
   assert.equal(normalized.tasks[1].dailyTodo, false);
+});
+
+test("keeps daily todos visible every day and out of the past section", () => {
+  const task = {
+    id: "daily-1",
+    dailyTodo: true,
+    date: "2026-12-01",
+    completed: true,
+  };
+  const state = { pools: [], goals: [], quizzes: [] };
+
+  assert.equal(shouldShowTaskInToday(task, state, "2026-12-02"), true);
+  assert.equal(shouldShowTaskInToday(task, state, "2026-12-03"), true);
+  assert.equal(shouldShowTaskInPast(task, state, "2026-12-03"), false);
+});
+
+test("tracks a daily todo's completion separately for each date", () => {
+  const task = {
+    dailyTodo: true,
+    date: "2026-12-01",
+    completed: true,
+    dailyTodoCompletedDates: ["2026-12-02"],
+  };
+
+  assert.equal(isTaskCompletedOnDate(task, "2026-12-01"), true);
+  assert.equal(isTaskCompletedOnDate(task, "2026-12-02"), true);
+  assert.equal(isTaskCompletedOnDate(task, "2026-12-03"), false);
 });
 
 test("recognizes submission tasks created from either a linked pool or a long-term goal", () => {

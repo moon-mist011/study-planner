@@ -18,6 +18,7 @@ import {
   MAX_SUBJECTS,
   isOverdueUnsubmittedSubmission,
   isSubmissionTask,
+  isTaskCompletedOnDate,
   normalizeState,
   reconcileInPeriodStatuses,
   shouldShowTaskInPast,
@@ -580,7 +581,10 @@ function goalProgress(goal) {
 }
 
 function taskMeetsMinimum(task, amount) {
-  return (task.actual || 0) + amount >= task.minimum;
+  const recorded = task.dailyTodo
+    ? getTaskStudyRecordOnDate(task, today).amount
+    : task.actual || 0;
+  return recorded + amount >= task.minimum;
 }
 
 function getAllSubjects() {
@@ -680,7 +684,8 @@ function getTaskStudySeconds(task) {
 
 function getTaskStudySecondsOnDate(task, date) {
   const taskDateSeconds = task.date === date ? (task.studySeconds || 0) : 0;
-  const activeSeconds = task.date === date && state.studyTimer?.taskId === task.id && state.studyTimer.startedAt
+  const activeSeconds = (task.dailyTodo || task.date === date)
+    && state.studyTimer?.taskId === task.id && state.studyTimer.startedAt
     ? Math.max(0, Math.floor((Date.now() - state.studyTimer.startedAt) / 1000))
     : 0;
   const loggedSeconds = (task.studyLogs || [])
@@ -745,7 +750,7 @@ function renderRecording() {
   elements.recordingTaskSelect.hidden = !showingTaskSelect;
   elements.recordingSession.hidden = showingTaskSelect;
   const todayTasks = state.tasks
-    .filter((item) => item.date === today)
+    .filter((item) => item.dailyTodo || item.date === today)
     .sort(compareTasksByDeadlineAndSubject);
   elements.recordingTaskList.innerHTML = todayTasks.map((item) => {
     const pool = state.pools.find((poolItem) => poolItem.id === item.poolId);
@@ -811,7 +816,12 @@ function addRunningTimeToTask(timer, now = Date.now()) {
   if (!timer?.startedAt) return;
   const task = state.tasks.find((item) => item.id === timer.taskId);
   const elapsed = Math.max(0, Math.floor((now - timer.startedAt) / 1000));
-  if (task) task.studySeconds = (task.studySeconds || 0) + elapsed;
+  if (task?.dailyTodo) {
+    task.studyLogs ||= [];
+    task.studyLogs.push({ date: today, seconds: elapsed, amount: 0 });
+  } else if (task) {
+    task.studySeconds = (task.studySeconds || 0) + elapsed;
+  }
   timer.elapsedSeconds += elapsed;
   timer.startedAt = null;
 }
@@ -936,10 +946,10 @@ function compareGoalsByDeadlineAndSubject(a, b) {
 
 function renderSummary() {
   const todaysTasks = state.tasks
-    .filter((task) => task.date === today)
+    .filter((task) => task.dailyTodo || task.date === today)
     .filter((task) => shouldShowTaskInToday(task, state, today))
     .filter((task) => matchesSubjectFilter("today", getTaskSubject(task)));
-  const completed = todaysTasks.filter((task) => task.completed).length;
+  const completed = todaysTasks.filter((task) => isTaskCompletedOnDate(task, today)).length;
   elements.summary.innerHTML = `<span class="stat-number">${completed}<span style="font-size:13px;color:#93a099"> / ${todaysTasks.length}</span></span><span class="stat-caption">今日の完了</span>`;
 }
 
@@ -947,7 +957,7 @@ function renderTasks() {
   const visibleDailyTasks = state.tasks
     .filter((task) => task.dailyTodo && shouldShowTaskInToday(task, state, today))
     .filter((task) => matchesSubjectFilter("today", getTaskSubject(task)))
-    .sort((a, b) => Number(a.completed) - Number(b.completed)
+    .sort((a, b) => Number(isTaskCompletedOnDate(a, today)) - Number(isTaskCompletedOnDate(b, today))
       || b.date.localeCompare(a.date)
       || getTaskSubjectOrder(a) - getTaskSubjectOrder(b));
   const visibleTasks = state.tasks
@@ -979,22 +989,23 @@ function renderTaskCard(task) {
   const returnButton = canReturn
     ? `<button class="text-button icon-action" type="button" data-return-task="${escapeHtml(task.id)}" aria-label="週間プールへ戻す" title="${hasTaskProgress(task) ? "実績や勉強記録があるToDoは戻せません" : "週間プールへ戻す"}"${hasTaskProgress(task) ? " disabled" : ""}>${ICONS.back}</button>`
     : "";
-  const completeLabel = task.completed ? "記録済み" : "実績を記録";
+  const completed = isTaskCompletedOnDate(task, today);
+  const completeLabel = completed ? "記録済み" : "実績を記録";
   const submission = isSubmissionTask(task, state);
   const overdueSubmission = isOverdueUnsubmittedSubmission(task, state, today);
-  const isToday = task.date === today;
+  const isToday = task.dailyTodo || task.date === today;
   const recorded = isToday ? getTaskStudyRecordOnDate(task, today).amount : task.actual || 0;
   const completionLabel = isToday ? "今日の実施量" : "累計";
   const achieved = recorded >= task.minimum;
-  const surplus = task.completed && achieved && recorded > task.minimum
+  const surplus = completed && achieved && recorded > task.minimum
     ? `<span class="surplus">＋${recorded - task.minimum} ${escapeHtml(unit)} できた！</span>`
     : "";
-  const shortfall = !task.completed && !achieved
+  const shortfall = !completed && !achieved
     ? `<span class="shortfall">あと ${task.minimum - recorded} ${escapeHtml(unit)}</span>`
     : "";
   const taskState = task.submitted
     ? "提出済み"
-    : task.completed
+    : completed
       ? "完了"
       : task.carriedToDate
         ? "繰り越し済み"
@@ -1005,7 +1016,7 @@ function renderTaskCard(task) {
             : recorded > 0
               ? "記録あり"
               : "未着手";
-  const isPast = task.date < today;
+  const isPast = !task.dailyTodo && task.date < today;
   const date = isPast ? `${formatDate(task.date, { month: "numeric", day: "numeric", weekday: "short" })} ・ ` : "";
   const carryButtons = isPast && !task.completed && !task.carriedToDate
     ? isExpiredPoolTask(task)
@@ -1014,18 +1025,18 @@ function renderTaskCard(task) {
         ? `<button class="text-button" type="button" data-carry-overdue-task="${escapeHtml(task.id)}">今日に繰り越す</button>`
         : ""
     : "";
-  const submissionButton = submission && task.completed && !task.submitted
+  const submissionButton = submission && completed && !task.submitted
     ? `<button class="task-complete" type="button" data-mark-task-submitted="${escapeHtml(task.id)}">提出済みにする</button>`
     : "";
   const deleteDailyTaskButton = task.dailyTodo
     ? `<button class="text-button icon-action" type="button" data-delete-daily-task="${escapeHtml(task.id)}" aria-label="日々のToDoを削除" title="削除">${ICONS.trash}</button>`
     : "";
-  const taskActions = `${task.status === "closed" ? "" : `<button class="text-button icon-action" type="button" data-edit-task="${escapeHtml(task.id)}" aria-label="タスクを編集" title="編集">${ICONS.edit}</button>`}${deleteDailyTaskButton}${carryButtons}${submissionButton}${task.completed || task.status === "closed" ? "" : `${achieved ? `<button class="task-complete" type="button" data-mark-task-complete="${escapeHtml(task.id)}">${ICONS.check} 完了</button>` : ""}<button class="task-complete" type="button" data-complete-task="${escapeHtml(task.id)}">${completeLabel}</button>`}`;
-  return `<article class="task-card${task.completed ? " done" : ""}${isPast && !task.completed && task.status !== "closed" ? " past-uncompleted" : ""}${overdueSubmission ? " submission-overdue" : ""}">
+  const taskActions = `${task.status === "closed" ? "" : `<button class="text-button icon-action" type="button" data-edit-task="${escapeHtml(task.id)}" aria-label="タスクを編集" title="編集">${ICONS.edit}</button>`}${deleteDailyTaskButton}${carryButtons}${submissionButton}${completed || task.status === "closed" ? "" : `${achieved ? `<button class="task-complete" type="button" data-mark-task-complete="${escapeHtml(task.id)}">${ICONS.check} 完了</button>` : ""}<button class="task-complete" type="button" data-complete-task="${escapeHtml(task.id)}">${completeLabel}</button>`}`;
+  return `<article class="task-card${completed ? " done" : ""}${isPast && !completed && task.status !== "closed" ? " past-uncompleted" : ""}${overdueSubmission ? " submission-overdue" : ""}">
     <div class="task-card-summary">
       <div class="task-main">
         <button class="card-title detail-title" type="button" data-task-details="${escapeHtml(task.id)}" aria-label="${escapeHtml(title)}の詳細を表示">${escapeHtml(title)}</button>
-        <p class="task-detail">${date}${escapeHtml(subject)} ・ ${taskState} ・ 最低 ${task.minimum} ${escapeHtml(unit)} ・ ${completionLabel} ${recorded} ${escapeHtml(unit)} ・ 勉強 ${formatDuration(getTaskStudySeconds(task))}</p>
+        <p class="task-detail">${date}${escapeHtml(subject)} ・ ${taskState} ・ 最低 ${task.minimum} ${escapeHtml(unit)} ・ ${completionLabel} ${recorded} ${escapeHtml(unit)} ・ 勉強 ${formatDuration(isToday ? getTaskStudySecondsOnDate(task, today) : getTaskStudySeconds(task))}</p>
       </div>
       ${(surplus || shortfall) ? `<div class="task-remainder">${surplus}${shortfall}</div>` : ""}
     </div>
@@ -1765,7 +1776,8 @@ function deleteStudyRecord(taskId, date) {
   const tasks = state.tasks.filter((task) => getStudyTaskGroupKey(task) === groupKey
     && (getTaskStudyRecordOnDate(task, date).seconds > 0 || getTaskStudyRecordOnDate(task, date).amount > 0));
   if (!tasks.length) return;
-  if (tasks.some((task) => task.date === date && state.studyTimer?.taskId === task.id && state.studyTimer.startedAt)) {
+  if (tasks.some((task) => (task.dailyTodo || task.date === date)
+    && state.studyTimer?.taskId === task.id && state.studyTimer.startedAt)) {
     window.alert("計測中の記録は削除できません。先に計測を終了してください。");
     return;
   }
@@ -1783,6 +1795,9 @@ function deleteStudyRecord(taskId, date) {
       : 0;
     const amountToRemove = loggedAmount + legacyAmount;
     task.studyLogs = logs.filter((log) => log.date !== date);
+    if (task.dailyTodo) {
+      task.dailyTodoCompletedDates = (task.dailyTodoCompletedDates || []).filter((completedDate) => completedDate !== date);
+    }
     if (task.date === date) task.studySeconds = 0;
     if (amountToRemove > 0) {
       task.actual = Math.max(0, Number(task.actual || 0) - amountToRemove);
@@ -2020,7 +2035,8 @@ document.addEventListener("click", (event) => {
     const form = elements.completeDialog.querySelector("form");
     openDialog(elements.completeDialog);
     form.elements.taskId.value = task.id;
-    form.elements.actual.value = task.completed ? 0 : Math.max(0, task.minimum - (task.actual || 0));
+    const recordedToday = getTaskStudyRecordOnDate(task, today).amount;
+    form.elements.actual.value = isTaskCompletedOnDate(task, today) ? 0 : Math.max(0, task.minimum - recordedToday);
     form.elements.memo.value = task.memo || "";
     form.elements.minutes.value = "0";
     document.querySelector("#task-record-minutes-field").hidden = true;
@@ -2038,7 +2054,8 @@ document.addEventListener("click", (event) => {
   }
   const recordingTaskButton = event.target.closest("[data-record-task]");
   if (recordingTaskButton) {
-    const task = state.tasks.find((item) => item.id === recordingTaskButton.dataset.recordTask && item.date === today);
+    const task = state.tasks.find((item) => item.id === recordingTaskButton.dataset.recordTask
+      && (item.dailyTodo || item.date === today));
     if (!task) return;
     if (state.studyTimer?.taskId !== task.id) {
       addRunningTimeToTask(state.studyTimer);
@@ -2476,12 +2493,13 @@ document.addEventListener("click", (event) => {
   const completeButton = event.target.closest("[data-complete-task]");
   if (completeButton) {
     const task = state.tasks.find((item) => item.id === completeButton.dataset.completeTask);
-    if (!task || task.completed || task.status === "closed") return;
+    if (!task || isTaskCompletedOnDate(task, today) || task.status === "closed") return;
     const pool = state.pools.find((item) => item.id === task.poolId);
     const form = document.querySelector("#complete-form");
     openDialog(elements.completeDialog);
     form.elements.taskId.value = task.id;
-    form.elements.actual.value = Math.max(0, task.minimum - (task.actual || 0));
+    const recordedToday = task.dailyTodo ? getTaskStudyRecordOnDate(task, today).amount : task.actual || 0;
+    form.elements.actual.value = Math.max(0, task.minimum - recordedToday);
     form.elements.memo.value = task.memo || "";
     form.elements.minutes.value = "0";
     document.querySelector("#task-record-minutes-field").hidden = false;
@@ -2493,9 +2511,17 @@ document.addEventListener("click", (event) => {
   if (markTaskCompleteButton) {
     const task = state.tasks.find((item) => item.id === markTaskCompleteButton.dataset.markTaskComplete);
     const minimum = Number(task?.minimum);
-    if (!task || task.completed || task.status === "closed" || !Number.isSafeInteger(minimum) || minimum < 1
-      || Number(task.actual || 0) < minimum) return;
-    task.completed = true;
+    const recordedToday = task?.dailyTodo
+      ? getTaskStudyRecordOnDate(task, today).amount
+      : Number(task?.actual || 0);
+    if (!task || isTaskCompletedOnDate(task, today) || task.status === "closed" || !Number.isSafeInteger(minimum) || minimum < 1
+      || recordedToday < minimum) return;
+    if (task.dailyTodo) {
+      task.dailyTodoCompletedDates ||= [];
+      task.dailyTodoCompletedDates.push(today);
+    } else {
+      task.completed = true;
+    }
     saveState();
     return;
   }
@@ -2886,14 +2912,19 @@ document.querySelector("#complete-form").addEventListener("submit", (event) => {
   const actual = Number(form.elements.actual.value);
   const minutes = Number(form.elements.minutes.value);
   const endingStudy = task && recordingEndTaskId === task.id;
-  if (!task || (task.completed && !endingStudy) || !Number.isSafeInteger(actual) || actual < 0
+  const completedToday = task && isTaskCompletedOnDate(task, today);
+  if (!task || (completedToday && !endingStudy) || !Number.isSafeInteger(actual) || actual < 0
     || !Number.isSafeInteger(minutes) || minutes < 0) {
     showError(form, "実績量と勉強時間を0以上の整数で入力してください。");
     return;
   }
   task.memo = form.elements.memo.value.trim();
-  if (task.completed) {
+  if (completedToday) {
     addTaskActual(task, actual);
+    if (task.dailyTodo && actual > 0) {
+      task.studyLogs ||= [];
+      task.studyLogs.push({ date: today, seconds: 0, amount: actual });
+    }
     if (minutes > 0 && endingStudy) addTaskStudyMinutes(task, minutes);
     recordingEndTaskId = null;
     saveStateAndClose(elements.completeDialog, form);
@@ -2974,15 +3005,26 @@ function syncTaskProgress(poolId) {
 
 function commitTaskRecord(taskId, amount, complete) {
   const task = state.tasks.find((item) => item.id === taskId);
-  if (!task || task.completed || task.status === "closed") return;
+  if (!task || isTaskCompletedOnDate(task, today) || task.status === "closed") return;
   addTaskActual(task, amount);
-  task.completed = complete;
+  if (task.dailyTodo) {
+    if (amount > 0) {
+      task.studyLogs ||= [];
+      task.studyLogs.push({ date: today, seconds: 0, amount });
+    }
+    if (complete) {
+      task.dailyTodoCompletedDates ||= [];
+      task.dailyTodoCompletedDates.push(today);
+    }
+  } else {
+    task.completed = complete;
+  }
 }
 
 function addTaskStudyMinutes(task, minutes) {
   task.studyLogs ||= [];
   task.studyLogs.push({
-    date: task.date,
+    date: task.dailyTodo ? today : task.date,
     seconds: minutes * 60,
     amount: 0,
   });
@@ -2991,6 +3033,7 @@ function addTaskStudyMinutes(task, minutes) {
 function completeAchievedPastTasks() {
   let changed = false;
   state.tasks.forEach((task) => {
+    if (task.dailyTodo) return;
     const minimum = Number(task.minimum);
     if (!task.completed && task.status !== "closed" && task.date < today && Number.isSafeInteger(minimum) && minimum > 0
       && Number(task.actual || 0) >= minimum) {

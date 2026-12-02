@@ -51,6 +51,7 @@ export function getTaskScheduleDeadline(task, state) {
 }
 
 export function shouldShowTaskInToday(task, state, today) {
+  if (task.dailyTodo) return true;
   const deadline = getTaskScheduleDeadline(task, state);
   if (isSubmissionTask(task, state)) {
     return task.date <= today && !(task.submitted && deadline && deadline < today);
@@ -64,7 +65,14 @@ export function shouldShowTaskInToday(task, state, today) {
   ));
 }
 
+export function isTaskCompletedOnDate(task, date) {
+  if (!task.dailyTodo) return Boolean(task.completed);
+  return (task.dailyTodoCompletedDates || []).includes(date)
+    || (task.date === date && Boolean(task.completed));
+}
+
 export function shouldShowTaskInPast(task, state, today) {
+  if (task.dailyTodo) return false;
   const deadline = getTaskScheduleDeadline(task, state);
   if (isSubmissionTask(task, state)) {
     return Boolean(task.submitted && deadline && deadline < today);
@@ -166,6 +174,9 @@ export function normalizeState(stored, createId) {
   tasks.forEach((task) => {
     task.memo = typeof task.memo === "string" ? task.memo.slice(0, 2000) : "";
     task.dailyTodo = task.dailyTodo === true;
+    task.dailyTodoCompletedDates = Array.isArray(task.dailyTodoCompletedDates)
+      ? task.dailyTodoCompletedDates.filter((date) => typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date))
+      : [];
     task.carriedToDate = typeof task.carriedToDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(task.carriedToDate)
       ? task.carriedToDate
       : "";
