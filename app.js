@@ -3732,21 +3732,33 @@ pastTaskHeading?.remove();
 elements.pastTasks.remove();
 elements.pastTasksEmpty.remove();
 
-// イベントの見出しを先頭用の余白にする
+// 過去のイベント見出しと一覧を折りたたみ可能にする
 let pastEventHeading = elements.pastEvents.previousElementSibling;
 while (pastEventHeading && !pastEventHeading.matches(".past-list-heading")) {
   pastEventHeading = pastEventHeading.previousElementSibling;
 }
-pastEventHeading?.classList.add("first");
+const pastEventsContainer = document.createElement("details");
+pastEventsContainer.className = "past-events-container";
+pastEventsContainer.dataset.pastGroup = "past-events";
+pastEventsContainer.open = openPastGroups.has("past-events");
+const pastEventsSummary = document.createElement("summary");
+pastEventsSummary.className = "past-schedule-summary";
+const pastEventsTitle = document.createElement("h3");
+pastEventsTitle.className = "past-list-heading";
+pastEventsTitle.textContent = "イベント";
+pastEventsSummary.append(pastEventsTitle);
+const pastEventsBody = document.createElement("div");
+pastEventsBody.className = "past-event-body";
+pastEventsBody.append(elements.pastEvents, elements.pastEventsEmpty);
+pastEventsContainer.append(pastEventsSummary, pastEventsBody);
+pastEventHeading?.replaceWith(pastEventsContainer);
 
 // 小テスト・提出物の欄は、イベント欄の後ろに置く
 const pastScheduleContainer = document.createElement("div");
 pastScheduleContainer.className = "past-schedules";
 const pastDailyContainer = document.createElement("div");
 pastDailyContainer.className = "past-daily-todos";
-const emptyIsAfterList = elements.pastEvents.compareDocumentPosition(elements.pastEventsEmpty)
-  & Node.DOCUMENT_POSITION_FOLLOWING;
-(emptyIsAfterList ? elements.pastEventsEmpty : elements.pastEvents).after(pastDailyContainer, pastScheduleContainer);
+pastEventsContainer.after(pastDailyContainer, pastScheduleContainer);
 
 function isScheduleTask(task) {
   const pool = state.pools.find((item) => item.id === task.poolId);

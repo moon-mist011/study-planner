@@ -34,6 +34,8 @@ test("task cards contain lap progress bar and always-available completion contro
   const htmlSource = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.match(htmlSource, /past-expand-hint[^>]*>タップすると展開します<\/p>/);
   assert.match(appSource, /data-past-group="schedules"/);
+  assert.match(appSource, /past-events-container/);
+  assert.match(appSource, /dataset\.pastGroup = "past-events"/);
   assert.match(appSource, /const achieved = task\.dailyTodo/);
   assert.match(appSource, /recorded >= Number\(task\.minimum \|\| 0\)/);
   assert.match(appSource, /recordedToday < Number\(task\.minimum \|\| 0\)/);
