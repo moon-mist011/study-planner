@@ -97,6 +97,16 @@ export function isTaskCompletedOnDate(task, date) {
     || (task.date === date && Boolean(task.completed));
 }
 
+function getLinkedTaskEvent(task, state) {
+  const pool = getLinkedTaskPool(task, state.pools || []);
+  const goalId = task.sourceGoalId || pool?.sourceGoalId || pool?.goalId;
+  const goal = (state.goals || []).find((item) => item.id === goalId);
+  const quizId = task.quizId || pool?.sourceQuizId;
+  const quiz = (state.quizzes || []).find((item) => item.id === quizId);
+  const eventId = goal?.eventId || quiz?.eventId || pool?.eventId || "";
+  return (state.events || []).find((item) => item.id === eventId);
+}
+
 export function isTaskMinimumAchieved(task, amount) {
   const recorded = Number(amount);
   const minimum = Number(task.minimum || 0);
@@ -111,6 +121,8 @@ export function shouldShowTaskInPast(task, state, today) {
   if (task.dailyTodo) {
     return (task.dailyTodoCompletedDates || []).some((date) => date < today);
   }
+  const event = getLinkedTaskEvent(task, state);
+  if (event?.end && event.end >= today) return false;
   const deadline = getTaskScheduleDeadline(task, state);
   if (isSubmissionTask(task, state)) {
     return Boolean(task.submitted && deadline && deadline < today);

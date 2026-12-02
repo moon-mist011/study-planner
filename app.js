@@ -105,6 +105,7 @@ const elements = {
   taskDetailsDialog: document.querySelector("#task-details-dialog"),
   returnTaskDialog: document.querySelector("#return-task-dialog"),
   completeDialog: document.querySelector("#complete-dialog"),
+  dailyCompleteDialog: document.querySelector("#daily-complete-dialog"),
   carryPoolDialog: document.querySelector("#carry-pool-dialog"),
   carryOverdueDialog: document.querySelector("#carry-overdue-dialog"),
   studyLogDialog: document.querySelector("#study-log-dialog"),
@@ -2010,6 +2011,8 @@ function openDialog(dialog) {
     document.querySelector("#task-record-actions").hidden = false;
     document.querySelector("#task-outcome").hidden = true;
     document.querySelector("#task-record-minutes-field").hidden = false;
+    document.querySelector("#task-outcome").querySelector("p").textContent =
+      "実績と勉強時間を記録しました。このToDoをどうしますか？";
   }
   if (dialog === elements.studyLogDialog) {
     const taskSelect = form.elements.taskId;
@@ -2652,17 +2655,34 @@ document.addEventListener("click", (event) => {
   if (markTaskCompleteButton) {
     const task = state.tasks.find((item) => item.id === markTaskCompleteButton.dataset.markTaskComplete);
     if (!task || isTaskCompletedOnDate(task, today) || task.status === "closed") return;
+    if (task.dailyTodo) {
+      openDialog(elements.dailyCompleteDialog);
+      document.querySelector("#daily-complete-task-title").textContent = task.title;
+      elements.dailyCompleteDialog.dataset.taskId = task.id;
+      return;
+    }
     if (!task.dailyTodo) {
       const recordedToday = task.actual || 0;
       if (recordedToday < Number(task.minimum || 0)) return;
     }
-    if (task.dailyTodo) {
+    task.completed = true;
+    saveState();
+    return;
+  }
+  const dailyCompleteChoice = event.target.closest("[data-daily-complete-choice]");
+  if (dailyCompleteChoice) {
+    const taskId = elements.dailyCompleteDialog.dataset.taskId;
+    const task = state.tasks.find((item) => item.id === taskId);
+    if (!task || isTaskCompletedOnDate(task, today) || task.status === "closed") {
+      elements.dailyCompleteDialog.close();
+      return;
+    }
+    if (dailyCompleteChoice.dataset.dailyCompleteChoice === "complete") {
       task.dailyTodoCompletedDates ||= [];
       if (!task.dailyTodoCompletedDates.includes(today)) task.dailyTodoCompletedDates.push(today);
-    } else {
-      task.completed = true;
+      saveState();
     }
-    saveState();
+    elements.dailyCompleteDialog.close();
     return;
   }
   const markTaskSubmittedButton = event.target.closest("[data-mark-task-submitted]");
@@ -2676,9 +2696,14 @@ document.addEventListener("click", (event) => {
   const outcomeButton = event.target.closest("[data-task-outcome]");
   if (outcomeButton) {
     if (!pendingTaskRecord) return;
-    commitTaskRecord(pendingTaskRecord.taskId, pendingTaskRecord.amount, outcomeButton.dataset.taskOutcome === "complete");
+    const complete = outcomeButton.dataset.taskOutcome === "complete";
+    const task = state.tasks.find((item) => item.id === pendingTaskRecord.taskId);
+    commitTaskRecord(pendingTaskRecord.taskId, pendingTaskRecord.amount, complete);
+    if (complete && task?.dailyTodo) {
+      task.dailyTodoCompletedDates ||= [];
+      if (!task.dailyTodoCompletedDates.includes(today)) task.dailyTodoCompletedDates.push(today);
+    }
     if (pendingTaskRecord.minutes > 0) {
-      const task = state.tasks.find((item) => item.id === pendingTaskRecord.taskId);
       if (task) addTaskStudyMinutes(task, pendingTaskRecord.minutes);
     }
     pendingTaskRecord = null;
@@ -3070,6 +3095,16 @@ document.querySelector("#complete-form").addEventListener("submit", (event) => {
     if (minutes > 0 && endingStudy) addTaskStudyMinutes(task, minutes);
     recordingEndTaskId = null;
     saveStateAndClose(elements.completeDialog, form);
+    return;
+  }
+  if (task.dailyTodo) {
+    task.memo = form.elements.memo.value.trim();
+    pendingTaskRecord = { taskId: task.id, amount: actual, minutes };
+    document.querySelector("#task-record-inputs").hidden = true;
+    document.querySelector("#task-record-actions").hidden = true;
+    document.querySelector("#task-outcome").hidden = false;
+    document.querySelector("#task-outcome").querySelector("p").textContent =
+      "明日からはこのToDoは「今日」に表示されません。実績と勉強時間を記録しました。このToDoをどうしますか？";
     return;
   }
   commitTaskRecord(task.id, actual, true);

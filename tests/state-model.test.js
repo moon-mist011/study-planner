@@ -157,6 +157,37 @@ test("keeps uncompleted daily todos visible every day and out of the past sectio
   assert.equal(shouldShowTaskInPast(task, state, "2026-12-03"), false);
 });
 
+test("daily todo completion asks to keep or complete and explains the next-day behavior", () => {
+  const appSource = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+  const htmlSource = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+
+  assert.match(htmlSource, /id="daily-complete-dialog"/);
+  assert.match(htmlSource, /明日からはこのToDoは「今日」に表示されません/);
+  assert.match(htmlSource, /data-daily-complete-choice="keep">残す/);
+  assert.match(htmlSource, /data-daily-complete-choice="complete">完了/);
+  assert.match(appSource, /dailyTodoCompletedDates\.includes\(today\)/);
+});
+
+test("keeps completed event tasks out of the past until the event period ends", () => {
+  const state = {
+    events: [{ id: "event-1", title: "夏期講習", start: "2026-12-01", end: "2026-12-10" }],
+    goals: [{ id: "goal-1", eventId: "event-1", submissionDate: "" }],
+    pools: [{ id: "pool-1", sourceGoalId: "goal-1" }],
+    quizzes: [],
+  };
+  const task = {
+    id: "task-1",
+    poolId: "pool-1",
+    sourceGoalId: "goal-1",
+    date: "2026-12-02",
+    completed: true,
+  };
+
+  assert.equal(shouldShowTaskInPast(task, state, "2026-12-02"), false);
+  assert.equal(shouldShowTaskInPast(task, state, "2026-12-10"), false);
+  assert.equal(shouldShowTaskInPast(task, state, "2026-12-11"), true);
+});
+
 test("tracks a daily todo's completion separately for each date", () => {
   const task = {
     dailyTodo: true,

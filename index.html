@@ -32,7 +32,7 @@
         <p class="auth-message" id="auth-message" role="status" aria-live="polite">認証状態を確認しています。</p>
         <button class="button button-primary auth-sign-in" type="button" data-google-sign-in disabled>Googleでログイン / 新規登録</button>
         <button class="button button-secondary auth-sign-in" type="button" data-guest-sign-in>ゲストとして利用</button>
-        <p class="form-hint auth-guest-hint">ゲストのデータはこのブラウザに保存されます。設定画面からGoogleアカウントと連携できます。</p>
+        <p class="form-hint auth-guest-hint">ゲストデータはこのブラウザにのみ保存されます。</p>
         <button class="button button-quiet auth-sign-in" type="button" data-auth-retry hidden>データを再読み込み</button>
       </section>
     </main>
@@ -75,11 +75,11 @@
               <h3 id="daily-todos-heading">日々のToDo</h3>
             </div>
             <button class="button button-secondary button-small" type="button" data-add-daily-todo>
-              <span aria-hidden="true">＋</span> 今日のタスクを追加
+              <span aria-hidden="true">＋</span> 毎日のタスクを追加
             </button>
           </div>
           <div class="card-list" id="daily-todo-list"></div>
-          <p class="muted-empty" id="daily-todo-empty">単語帳など、週間プールを使わない今日のタスクを追加できます。</p>
+          <p class="muted-empty" id="daily-todo-empty">単語帳など、イベントに関係なく進める毎日のタスクを追加できます。</p>
         </div>
       </section>
 
@@ -555,6 +555,23 @@
         <label id="task-record-memo-field">メモ <span class="optional">(任意)</span><textarea name="memo" maxlength="2000" rows="4" placeholder="このタスクについてのメモ"></textarea></label>
         <p class="form-error" aria-live="polite"></p>
         <div class="modal-actions" id="task-record-actions"><button class="button button-quiet" type="button" data-close-dialog>キャンセル</button><button class="button button-primary" type="submit">実績を記録</button></div>
+      </form>
+    </dialog>
+
+    <dialog id="daily-complete-dialog" class="modal">
+      <form id="daily-complete-form">
+        <div class="modal-heading">
+          <div><p class="eyebrow">DAILY TODO</p><h2>日々のToDoを完了</h2></div>
+          <button class="icon-button" type="button" data-close-dialog aria-label="閉じる">×</button>
+        </div>
+        <p class="modal-description" id="daily-complete-task-title"></p>
+        <div class="task-outcome">
+          <p>明日からはこのToDoは「今日」に表示されません。今日の完了を記録しますか？</p>
+          <div class="modal-actions">
+            <button class="button button-quiet" type="button" data-daily-complete-choice="keep">残す</button>
+            <button class="button button-primary" type="button" data-daily-complete-choice="complete">完了</button>
+          </div>
+        </div>
       </form>
     </dialog>
 
