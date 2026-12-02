@@ -185,6 +185,7 @@ h2 { margin: 0; font-size: 18px; letter-spacing: -.35px; }
 .empty-state { padding: 19px 12px 10px; text-align: center; color: #89958e; font-size: 11px; }
 .empty-state p { margin-bottom: 7px; }
 .empty-title { color: #56665d; font-size: 13px; font-weight: 600; }
+.empty-state button.text-link { border: 0; cursor: pointer; }
 .text-link { display: inline-block; margin-top: 7px; color: var(--green); text-decoration: none; font-size: 10px; font-weight: 600; }
 .muted-empty { margin: 0; padding: 10px 0 3px; color: #9aa49e; font-size: 11px; line-height: 1.7; }
 .page-footer { padding: 26px 0 8px; text-align: center; color: #a0aaa3; font-size: 10px; }

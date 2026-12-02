@@ -94,7 +94,11 @@
             </div>
             <div class="subject-filter" data-subject-filter="pools"></div>
             <div class="card-list" id="pool-list"></div>
-            <p class="muted-empty" id="pool-empty">今週の週間プールはありません。長期計画から追加できます。</p>
+            <div class="empty-state" id="pool-empty">
+              <p class="empty-title">週間プールはまだありません</p>
+              <p>まずイベントと長期計画を登録し、そこから週間プールを作成しましょう。</p>
+              <button class="text-link" type="button" data-open-dialog="event-dialog">イベントを追加</button>
+            </div>
             <section class="past-pools" id="past-pools" aria-labelledby="past-pools-heading" hidden>
               <h3 class="past-list-heading" id="past-pools-heading">過去のプール</h3>
               <div class="card-list" id="past-pool-list"></div>

@@ -34,6 +34,10 @@ test("task cards contain lap progress bar and always-available completion contro
   assert.match(cssSource, /\.task-main \{[^}]*flex: 1 1 auto;/);
   assert.match(cssSource, /\.task-lap-progress \{[^}]*width: 100%;[^}]*max-width: none;/);
   assert.match(cssSource, /\.task-lap-meta strong \{[^}]*margin-left: auto;[^}]*text-align: right;/);
+  assert.match(appSource, /計画の登録から始めましょう/);
+  assert.match(appSource, /長期計画を登録しましょう/);
+  assert.match(appSource, /週間プールを作成しましょう/);
+  assert.match(appSource, /表示中の科目の週間プールはありません/);
 });
 
 test("keeps a completed submission in today's tasks until submitted", () => {

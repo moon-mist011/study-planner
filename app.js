@@ -973,7 +973,16 @@ function renderTasks() {
     .filter((task) => matchesSubjectFilter("past", getTaskSubject(task)))
     .sort(compareTasksByDeadlineAndSubject);
   const overdueTasks = visibleTasks.filter((task) => task.date < today);
-  elements.tasksEmpty.hidden = visibleTasks.length > 0;
+  elements.tasksEmpty.hidden = visibleTasks.length > 0 || visibleDailyTasks.length > 0;
+  if (!elements.tasksEmpty.hidden) {
+    if (!state.pools.some((pool) => (!pool.end || pool.end >= today))) {
+      elements.tasksEmpty.innerHTML = state.events.length === 0
+        ? '<p class="empty-title">計画の登録から始めましょう</p><p>イベントと長期計画を登録すると、週間プールから今日のToDoを作成できます。</p><button class="text-link" type="button" data-open-dialog="event-dialog">イベントを追加</button>'
+        : '<p class="empty-title">長期計画から始めましょう</p><p>イベントの中に長期計画を登録し、週間プールへ追加してください。</p><a class="text-link" href="#events-long-term">イベント・長期計画を見る <span aria-hidden="true">↓</span></a>';
+    } else {
+      elements.tasksEmpty.innerHTML = '<p class="empty-title">今日の予定はまだありません</p><p>週間プールから、今日取り組むものを選びましょう。</p><a class="text-link" href="#weekly-pools">週間プールを見る <span aria-hidden="true">↓</span></a>';
+    }
+  }
   elements.dailyTasksEmpty.hidden = visibleDailyTasks.length > 0;
   elements.tasks.innerHTML = visibleTasks.map((task) => renderTaskCard(task)).join("");
   elements.dailyTasks.innerHTML = visibleDailyTasks.map((task) => renderTaskCard(task)).join("");
@@ -1685,6 +1694,18 @@ function renderPools() {
     .sort((a, b) => a.start.localeCompare(b.start));
   const pools = [...currentPools, ...recentlyExpiredPools];
   elements.poolsEmpty.hidden = pools.length > 0;
+  if (!elements.poolsEmpty.hidden) {
+    const hasAnyUnfilteredPool = state.pools.some((pool) => (!pool.end || pool.end >= today));
+    if (hasAnyUnfilteredPool) {
+      elements.poolsEmpty.innerHTML = '<p class="empty-title">表示中の科目の週間プールはありません</p><p>科目フィルターを変更すると、ほかの週間プールを表示できます。</p>';
+    } else if (state.events.length === 0) {
+      elements.poolsEmpty.innerHTML = '<p class="empty-title">計画の登録から始めましょう</p><p>まずイベントと長期計画を登録し、週間プールを作成してください。</p><button class="text-link" type="button" data-open-dialog="event-dialog">イベントを追加</button>';
+    } else if (state.goals.length === 0) {
+      elements.poolsEmpty.innerHTML = '<p class="empty-title">長期計画を登録しましょう</p><p>イベントの中に教材や目標を登録して、週間プールへ追加してください。</p><a class="text-link" href="#events-long-term">イベント・長期計画を見る <span aria-hidden="true">↓</span></a>';
+    } else {
+      elements.poolsEmpty.innerHTML = '<p class="empty-title">週間プールを作成しましょう</p><p>登録済みの長期計画から、今週取り組む範囲を選んで追加してください。</p><a class="text-link" href="#events-long-term">長期計画を見る <span aria-hidden="true">↓</span></a>';
+    }
+  }
   elements.pools.innerHTML = pools.map((pool) => renderPoolCard(pool)).join("");
   elements.pastPoolsSection.hidden = pastPools.length === 0;
   elements.pastPools.innerHTML = pastPools.map((pool) => renderPoolCard(pool)).join("");
