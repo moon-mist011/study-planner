@@ -30,6 +30,10 @@ test("task cards contain lap progress bar and always-available completion contro
   assert.match(appSource, /class="progress-track"/);
   assert.match(appSource, /aria-valuenow="\$\{lapProgress\.percent\}"/);
   assert.match(appSource, /data-mark-task-complete/);
+  const cssSource = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  assert.match(cssSource, /\.task-main \{[^}]*flex: 1 1 auto;/);
+  assert.match(cssSource, /\.task-lap-progress \{[^}]*width: 100%;[^}]*max-width: none;/);
+  assert.match(cssSource, /\.task-lap-meta strong \{[^}]*margin-left: auto;[^}]*text-align: right;/);
 });
 
 test("keeps a completed submission in today's tasks until submitted", () => {

@@ -166,10 +166,10 @@ h2 { margin: 0; font-size: 18px; letter-spacing: -.35px; }
 .task-card { display: block; padding: 13px 15px; }
 .task-card-summary { display: flex; min-width: 0; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .task-remainder { flex: 0 0 auto; padding-top: 1px; text-align: right; }
-.task-main { min-width: 0; }
-.task-lap-progress { width: min(280px, 100%); margin-top: 8px; }
+.task-main { flex: 1 1 auto; min-width: 0; }
+.task-lap-progress { width: 100%; max-width: none; margin-top: 8px; }
 .task-lap-meta { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 5px; color: #86928b; font-size: 10px; }
-.task-lap-meta strong { color: var(--green-dark); font-variant-numeric: tabular-nums; }
+.task-lap-meta strong { margin-left: auto; color: var(--green-dark); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .task-detail { margin: 5px 0 0; color: #86928b; font-size: 10px; }
 .task-card-footer { display: flex; justify-content: flex-end; margin-top: 12px; padding-top: 10px; border-top: 1px solid #f0f2ef; }
 .task-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
