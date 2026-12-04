@@ -46,6 +46,7 @@ button { cursor: pointer; }
 .auth-message { min-height: 22px; margin: 20px 0 12px; color: #738078; font-size: 12px; line-height: 1.7; }
 .auth-message.error { color: #b84d42; }
 .auth-sign-in { display: block; width: 100%; min-width: 180px; }
+.auth-sign-in + .auth-sign-in { margin-top: 20px; }
 .auth-guest-hint { margin: 12px 0 0; }
 [hidden] { display: none !important; }
 .welcome { min-height: 145px; margin-bottom: 28px; display: flex; align-items: center; justify-content: space-between; }

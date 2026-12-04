@@ -157,15 +157,21 @@ test("keeps uncompleted daily todos visible every day and out of the past sectio
   assert.equal(shouldShowTaskInPast(task, state, "2026-12-03"), false);
 });
 
-test("daily todo completion asks to keep or complete and explains the next-day behavior", () => {
+test("daily todo completion choice is only triggered by the card completion button", () => {
   const appSource = readFileSync(new URL("../app.js", import.meta.url), "utf8");
   const htmlSource = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const recordSubmit = appSource.match(/document\.querySelector\("#complete-form"\)\.addEventListener\("submit", \(event\) => \{[\s\S]*?\n\}\);/)?.[0];
 
   assert.match(htmlSource, /id="daily-complete-dialog"/);
   assert.match(htmlSource, /明日からはこのToDoは「今日」に表示されません/);
   assert.match(htmlSource, /data-daily-complete-choice="keep">残す/);
   assert.match(htmlSource, /data-daily-complete-choice="complete">完了/);
   assert.match(appSource, /dailyTodoCompletedDates\.includes\(today\)/);
+  assert.ok(recordSubmit);
+  assert.match(recordSubmit, /commitTaskRecord\(task\.id, actual, false\)/);
+  assert.doesNotMatch(recordSubmit, /dailyCompleteDialog|task-outcome|pendingTaskRecord/);
+  assert.doesNotMatch(htmlSource, /data-task-outcome/);
+  assert.match(appSource, /if \(task\.dailyTodo\) \{\s*openDialog\(elements\.dailyCompleteDialog\)/);
 });
 
 test("keeps completed event tasks out of the past until the event period ends", () => {

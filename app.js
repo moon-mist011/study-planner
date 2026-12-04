@@ -65,6 +65,7 @@ const elements = {
   syncStatus: document.querySelector("#sync-status"),
   signInButtons: document.querySelectorAll("[data-google-sign-in]"),
   guestSignInButton: document.querySelector("[data-guest-sign-in]"),
+  guestSignInHint: document.querySelector("[data-guest-sign-in-hint]"),
   signOutButton: document.querySelector("#google-sign-out"),
   retryButton: document.querySelector("[data-auth-retry]"),
   dashboard: document.querySelector("#dashboard"),
@@ -165,7 +166,6 @@ const subjectFilters = new Map([
   ["calendar", new Set()],
 ]);
 let state = emptyState();
-let pendingTaskRecord = null;
 let selectingRecordingTask = false;
 let recordingEndTaskId = null;
 let currentUser = null;
@@ -321,6 +321,9 @@ function setAuthenticatedView(isReady) {
     button.hidden = Boolean(currentUser) || isGuest;
     button.disabled = !firebaseAuth || Boolean(currentUser);
   });
+  const canSignIn = [...elements.signInButtons].some((button) => !button.hidden);
+  elements.guestSignInButton.hidden = !canSignIn;
+  elements.guestSignInHint.hidden = !canSignIn;
   elements.retryButton.hidden = (!currentUser && !isGuest) || isReady;
 }
 const authLoader = document.createElement("div");
@@ -2006,13 +2009,9 @@ function openDialog(dialog) {
   }
   if (form) showError(form, "");
   if (dialog === elements.completeDialog) {
-    pendingTaskRecord = null;
     document.querySelector("#task-record-inputs").hidden = false;
     document.querySelector("#task-record-actions").hidden = false;
-    document.querySelector("#task-outcome").hidden = true;
     document.querySelector("#task-record-minutes-field").hidden = false;
-    document.querySelector("#task-outcome").querySelector("p").textContent =
-      "実績と勉強時間を記録しました。このToDoをどうしますか？";
   }
   if (dialog === elements.studyLogDialog) {
     const taskSelect = form.elements.taskId;
@@ -2693,25 +2692,6 @@ document.addEventListener("click", (event) => {
     saveState();
     return;
   }
-  const outcomeButton = event.target.closest("[data-task-outcome]");
-  if (outcomeButton) {
-    if (!pendingTaskRecord) return;
-    const complete = outcomeButton.dataset.taskOutcome === "complete";
-    const task = state.tasks.find((item) => item.id === pendingTaskRecord.taskId);
-    commitTaskRecord(pendingTaskRecord.taskId, pendingTaskRecord.amount, complete);
-    if (complete && task?.dailyTodo) {
-      task.dailyTodoCompletedDates ||= [];
-      if (!task.dailyTodoCompletedDates.includes(today)) task.dailyTodoCompletedDates.push(today);
-    }
-    if (pendingTaskRecord.minutes > 0) {
-      if (task) addTaskStudyMinutes(task, pendingTaskRecord.minutes);
-    }
-    pendingTaskRecord = null;
-    recordingEndTaskId = null;
-    const form = elements.completeDialog.querySelector("form");
-    saveStateAndClose(elements.completeDialog, form);
-    return;
-  }
   const carryButton = event.target.closest("[data-carry-pool]");
   if (carryButton) {
     carryPool(carryButton.dataset.carryPool);
@@ -3099,23 +3079,16 @@ document.querySelector("#complete-form").addEventListener("submit", (event) => {
   }
   if (task.dailyTodo) {
     task.memo = form.elements.memo.value.trim();
-    pendingTaskRecord = { taskId: task.id, amount: actual, minutes };
-    document.querySelector("#task-record-inputs").hidden = true;
-    document.querySelector("#task-record-actions").hidden = true;
-    document.querySelector("#task-outcome").hidden = false;
-    document.querySelector("#task-outcome").querySelector("p").textContent =
-      "明日からはこのToDoは「今日」に表示されません。実績と勉強時間を記録しました。このToDoをどうしますか？";
+    commitTaskRecord(task.id, actual, false);
+    if (minutes > 0) addTaskStudyMinutes(task, minutes);
+    recordingEndTaskId = null;
+    saveStateAndClose(elements.completeDialog, form);
     return;
   }
   commitTaskRecord(task.id, actual, true);
   if (minutes > 0) addTaskStudyMinutes(task, minutes);
   recordingEndTaskId = null;
   saveStateAndClose(elements.completeDialog, form);
-  return;
-  pendingTaskRecord = { taskId: task.id, amount: actual, minutes };
-  document.querySelector("#task-record-inputs").hidden = true;
-  document.querySelector("#task-record-actions").hidden = true;
-  document.querySelector("#task-outcome").hidden = false;
 });
 
 document.querySelector("#study-log-form").addEventListener("submit", (event) => {
@@ -3206,7 +3179,6 @@ function completeAchievedPastTasks() {
 }
 
 elements.completeDialog.addEventListener("close", () => {
-  pendingTaskRecord = null;
   recordingEndTaskId = null;
 });
 

@@ -31,8 +31,8 @@
         <h1 id="auth-heading">ログイン / 新規登録</h1>
         <p class="auth-message" id="auth-message" role="status" aria-live="polite">認証状態を確認しています。</p>
         <button class="button button-primary auth-sign-in" type="button" data-google-sign-in disabled>Googleでログイン / 新規登録</button>
-        <button class="button button-secondary auth-sign-in" type="button" data-guest-sign-in>ゲストとして利用</button>
-        <p class="form-hint auth-guest-hint">ゲストデータはこのブラウザにのみ保存されます。</p>
+        <button class="button button-secondary auth-sign-in" type="button" data-guest-sign-in hidden>ゲストとして利用</button>
+        <p class="form-hint auth-guest-hint" data-guest-sign-in-hint hidden>ゲストデータはこのブラウザにのみ保存されます。</p>
         <button class="button button-quiet auth-sign-in" type="button" data-auth-retry hidden>データを再読み込み</button>
       </section>
     </main>
@@ -544,13 +544,6 @@
             <button type="button" class="quick-minus" data-add="-1">−1</button><button type="button" data-add="1">＋1</button><button type="button" data-add="5">＋5</button><button type="button" data-add="10">＋10</button>
           </div>
           <label id="task-record-minutes-field">勉強時間（分）<input name="minutes" type="number" min="0" step="1" value="0" required /></label>
-        </div>
-        <div class="task-outcome" id="task-outcome" hidden>
-          <p>実績と勉強時間を記録しました。このToDoをどうしますか？</p>
-          <div class="modal-actions">
-            <button class="button button-quiet" type="button" data-task-outcome="keep">残す</button>
-            <button class="button button-primary" type="button" data-task-outcome="complete">完了</button>
-          </div>
         </div>
         <label id="task-record-memo-field">メモ <span class="optional">(任意)</span><textarea name="memo" maxlength="2000" rows="4" placeholder="このタスクについてのメモ"></textarea></label>
         <p class="form-error" aria-live="polite"></p>
