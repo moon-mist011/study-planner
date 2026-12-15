@@ -174,7 +174,7 @@ Firebaseプロジェクトを切り替えても、FirestoreやAuthenticationの�
 
 ### 管理者ロール（基盤）
 
-管理者ロールはFirebase Authenticationのカスタムクレーム `role: "admin"` で判定します。一般ユーザーにはこのクレームを設定しません。 `/admin` は管理者にだけ画面を表示し、一般ユーザーや未認証ユーザーは通常画面へ戻します。Firebase Hostingでは `/admin` を `index.html` に書き換えてアプリのルートガードを動作させます。画面アセット自体は静的に配信されます。ロール付与スクリプトはADCを利用し、付与・解除後はIDトークンの更新または再ログインが必要です（詳細は管理者ロールの手順を参照）。
+管理者ロールはFirebase Authenticationのカスタムクレーム `role: "admin"` で判定します。一般ユーザーにはこのクレームを設定しません。Firebase Hostingでは `/admin` を専用の `admin.html` に書き換えます。ページはログインユーザーのトークンでロールを確認し、管理者以外には管理機能を表示しません。Firestoreルールでも管理者ロールを検証します。ロール付与スクリプトはADCを利用し、付与・解除後はIDトークンの更新または再ログインが必要です（詳細は管理者ロールの手順を参照）。
 
 Firebase Authenticationのユーザーを管理できるIAM権限のあるGoogleアカウントでADCを設定し、UIDを指定して実行します。
 

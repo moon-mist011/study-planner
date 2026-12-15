@@ -1,7 +1,10 @@
-const CACHE_NAME = "study-agile-v40";
+const CACHE_NAME = "study-agile-v41";
 const APP_FILES = [
   "./",
   "./index.html",
+  "./admin",
+  "./admin.html",
+  "./admin.js",
   "./styles.css",
   "./app.js",
   "./firebase-config.js",
