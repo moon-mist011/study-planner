@@ -1,4 +1,23 @@
 const MAX_ANALYTICS_TREND_DAYS = 3_660;
+const ANALYTICS_SUBJECT_HUES = [
+  212, 190, 168, 145, 120, 94, 68, 42, 18, 354, 330, 306, 282, 258, 234,
+];
+const ANALYTICS_SUBJECT_COLORS = [
+  ...ANALYTICS_SUBJECT_HUES.map((hue) => `hsl(${hue} 58% 44%)`),
+  ...ANALYTICS_SUBJECT_HUES.map((hue) => `hsl(${hue} 64% 58%)`),
+];
+
+export function getAnalyticsSubjectColor(index) {
+  const subjectIndex = Number.isInteger(index) && index >= 0 ? index : 0;
+  if (subjectIndex < ANALYTICS_SUBJECT_COLORS.length) {
+    return ANALYTICS_SUBJECT_COLORS[subjectIndex];
+  }
+
+  const extraIndex = subjectIndex - ANALYTICS_SUBJECT_COLORS.length;
+  const hue = Math.round((18 + extraIndex * 137.508) % 360);
+  const lightness = 42 + (Math.floor(extraIndex / 12) % 3) * 8;
+  return `hsl(${hue} 54% ${lightness}%)`;
+}
 
 export function isValidAnalyticsDate(value) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -88,10 +107,7 @@ export function initializeAnalytics({
     const subjects = [...groupSeconds(records, "subject")].sort((a, b) => b[1] - a[1]);
     let position = 0;
     const items = subjects.map(([subject, seconds]) => {
-      const subjectIndex = Math.max(0, getAllSubjects().indexOf(subject));
-      const hue = 208 + (subjectIndex % 5) * 4;
-      const lightness = 42 + (Math.floor(subjectIndex / 5) % 4) * 8;
-      const color = `hsl(${hue} 58% ${lightness}%)`;
+      const color = getAnalyticsSubjectColor(getAllSubjects().indexOf(subject));
       const start = position;
       position += (seconds / total) * 100;
       return { subject, seconds, color, slice: `${color} ${start}% ${position}%` };
