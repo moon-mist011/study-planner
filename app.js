@@ -1513,7 +1513,7 @@ function renderSummary() {
     .filter((task) => shouldShowTaskInToday(task, state, today))
     .filter((task) => matchesSubjectFilter("today", getTaskSubject(task)));
   const completed = todaysTasks.filter((task) => isTaskCompletedOnDate(task, today)).length;
-  elements.summary.innerHTML = `<span class="stat-number">${completed}<span style="font-size:13px;color:#93a099"> / ${todaysTasks.length}</span></span><span class="stat-caption">今日の完了</span>`;
+  elements.summary.innerHTML = `<span class="stat-number">${completed}<span style="font-size:13px;color:#9398a0"> / ${todaysTasks.length}</span></span><span class="stat-caption">今日の完了</span>`;
 }
 
 function renderTasks() {

@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#163d68" />
+    <meta name="theme-color" content="#f2f4f7" />
     <meta name="description" content="今日やる分だけ決める、柔軟な受験勉強プランナー。" />
     <link rel="manifest" href="./manifest.json" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
@@ -19,10 +19,9 @@
         <span>study<span class="brand-light">planner</span></span>
       </a>
       <div class="auth-controls">
-        <a class="button button-secondary button-small" id="admin-link" href="/admin" hidden>管理画面へ</a>
         <span class="topbar-note" id="auth-user" hidden></span>
         <span class="sync-status" id="sync-status" hidden></span>
-        <button class="button button-secondary button-small" type="button" data-google-sign-in hidden>Googleでログイン / 新規登録</button>
+        <button class="button button-secondary button-small" type="button" data-google-login hidden>Googleでログイン</button>
         <button class="button button-quiet button-small" id="google-sign-out" type="button" hidden>ログアウト</button>
       </div>
     </header>
@@ -31,10 +30,42 @@
       <section class="panel auth-panel" aria-labelledby="auth-heading">
         <h1 id="auth-heading">ログイン / 新規登録</h1>
         <p class="auth-message" id="auth-message" role="status" aria-live="polite">認証状態を確認しています。</p>
-        <button class="button button-primary auth-sign-in" type="button" data-google-sign-in disabled>Googleでログイン / 新規登録</button>
-        <button class="button button-secondary auth-sign-in" type="button" data-guest-sign-in hidden>ゲストとして利用</button>
+        <div data-sign-up-consent>
+          <fieldset class="auth-consent">
+            <legend>ご利用前にご確認ください</legend>
+            <label><input type="checkbox" data-accept-terms /><span><a href="./terms/terms-of-service.html" target="_blank" rel="noopener">利用規約</a>に同意する</span></label>
+            <label><input type="checkbox" data-accept-privacy /><span><a href="./terms/privacy-policy.html" target="_blank" rel="noopener">プライバシーポリシー</a>に同意する</span></label>
+          </fieldset>
+          <p class="form-hint auth-consent-hint">ゲスト利用には利用規約への同意が必要です。新規登録には両方への同意が必要です。既存アカウントのログインには同意チェックは不要です。</p>
+        </div>
+        <button class="button button-primary auth-sign-in" type="button" data-google-login disabled>Googleでログイン</button>
+        <button class="button button-secondary auth-sign-in" type="button" data-google-sign-up disabled>Googleで新規登録</button>
+        <button class="button button-secondary auth-sign-in" type="button" data-guest-sign-in disabled hidden>ゲストとして利用</button>
         <p class="form-hint auth-guest-hint" data-guest-sign-in-hint hidden>ゲストデータはこのブラウザにのみ保存されます。</p>
         <button class="button button-quiet auth-sign-in" type="button" data-auth-retry hidden>データを再読み込み</button>
+      </section>
+    </main>
+
+    <dialog id="guest-link-privacy-dialog" class="modal" aria-labelledby="guest-link-privacy-title">
+      <div class="modal-heading">
+        <h2 id="guest-link-privacy-title">プライバシーポリシーへの同意</h2>
+      </div>
+      <p class="modal-description">ゲストデータをGoogleアカウントに連携するには、プライバシーポリシーへの同意が必要です。</p>
+      <label class="guest-link-consent-choice">
+        <input type="checkbox" data-guest-link-privacy-consent />
+        <span><a href="./terms/privacy-policy.html" target="_blank" rel="noopener">プライバシーポリシー</a>を確認し、同意します。</span>
+      </label>
+      <div class="modal-actions">
+        <button class="button button-quiet" type="button" data-guest-link-cancel>キャンセル</button>
+        <button class="button button-primary" type="button" data-guest-link-accept disabled>同意して連携</button>
+      </div>
+    </dialog>
+
+    <main class="page-shell maintenance-screen" id="maintenance-screen" hidden>
+      <section class="panel auth-panel" aria-labelledby="maintenance-heading">
+        <p class="eyebrow">MAINTENANCE</p>
+        <h1 id="maintenance-heading">メンテナンス中です</h1>
+        <p id="maintenance-message">しばらくしてから再度アクセスしてください。</p>
       </section>
     </main>
 
@@ -47,24 +78,6 @@
         <p class="guest-warning-status" data-guest-warning-status role="status" aria-live="polite"></p>
         <button class="text-button guest-warning-dismiss" type="button" data-guest-warning-dismiss>非表示</button>
       </aside>
-      <section class="panel public-content-panel" id="announcement-feed" aria-labelledby="announcements-heading" hidden>
-        <div class="section-heading">
-          <div><p class="eyebrow">ANNOUNCEMENTS</p><h2 id="announcements-heading">お知らせ</h2></div>
-        </div>
-        <div class="card-list" id="announcement-list"></div>
-      </section>
-      <section class="panel public-content-panel" id="template-gallery" aria-labelledby="templates-heading" hidden>
-        <div class="section-heading">
-          <div><p class="eyebrow">OFFICIAL PLANS</p><h2 id="templates-heading">学習プランテンプレート</h2></div>
-        </div>
-        <div class="card-list" id="public-template-list"></div>
-      </section>
-      <section class="panel upcoming-template-panel" id="upcoming-template-tasks" aria-labelledby="upcoming-template-heading" hidden>
-        <div class="section-heading">
-          <div><p class="eyebrow">UPCOMING</p><h2 id="upcoming-template-heading">テンプレートからの今後のタスク</h2></div>
-        </div>
-        <div class="card-list" id="upcoming-template-list"></div>
-      </section>
       <div class="sync-error" id="sync-error" role="alert" hidden>
         <span id="sync-error-message"></span>
         <button class="text-button" type="button" id="retry-sync">再同期</button>
@@ -214,75 +227,6 @@
       </section>
     </main>
 
-    <main class="page-shell admin-page" id="admin-view" hidden>
-      <section class="panel admin-panel admin-intro" aria-labelledby="admin-heading">
-        <p class="eyebrow">ADMINISTRATION</p>
-        <h1 id="admin-heading">管理画面</h1>
-        <p>公開操作は一般ユーザーにすぐ反映されます。タイトル・本文・公開状態を確認してから保存してください。</p>
-        <p id="admin-maintenance-notice" class="admin-maintenance-notice" hidden>メンテナンスモード中です。管理者は通常画面を確認できます。</p>
-        <a class="button button-primary" href="/">通常画面へ戻る</a>
-      </section>
-      <section class="panel admin-panel" aria-labelledby="admin-system-heading">
-        <div class="section-heading"><div><p class="eyebrow">SYSTEM</p><h2 id="admin-system-heading">システム設定</h2></div></div>
-        <form id="system-config-form" class="admin-form">
-          <label class="admin-toggle"><input name="maintenanceMode" type="checkbox" /> メンテナンスモードを有効にする</label>
-          <label>メンテナンス案内文<textarea name="maintenanceMessage" maxlength="2000" rows="3" placeholder="メンテナンス中です。しばらくしてから再度お試しください。"></textarea></label>
-          <p class="form-hint">新規登録受付の切り替えは、サーバー側で強制する仕組みを導入するまで利用できません。</p>
-          <p class="form-hint admin-form-status" role="status" aria-live="polite"></p>
-          <button class="button button-primary" type="submit">システム設定を保存</button>
-        </form>
-      </section>
-      <section class="panel admin-panel" aria-labelledby="admin-announcements-heading">
-        <div class="section-heading"><div><p class="eyebrow">CONTENT</p><h2 id="admin-announcements-heading">お知らせ管理</h2></div></div>
-        <form id="announcement-form" class="admin-form">
-          <input name="documentId" type="hidden" />
-          <label>タイトル<input name="title" maxlength="100" required /></label>
-          <label>本文<textarea name="body" maxlength="10000" rows="5" required></textarea></label>
-          <div class="form-row">
-            <label>種別
-              <select name="category" required>
-                <option value="info">お知らせ</option>
-                <option value="update">アップデート</option>
-                <option value="maintenance">メンテナンス</option>
-              </select>
-            </label>
-            <label class="admin-toggle"><input name="isPublished" type="checkbox" /> 公開する</label>
-          </div>
-          <p class="form-hint admin-form-status" role="status" aria-live="polite"></p>
-          <div class="modal-actions"><button class="button button-quiet" type="button" data-reset-admin-form="announcement-form">入力をクリア</button><button class="button button-primary" type="submit">お知らせを保存</button></div>
-        </form>
-        <div class="admin-record-list" id="admin-announcement-list"></div>
-      </section>
-      <section class="panel admin-panel" aria-labelledby="admin-templates-heading">
-        <div class="section-heading"><div><p class="eyebrow">OFFICIAL PLANS</p><h2 id="admin-templates-heading">テンプレート管理</h2></div></div>
-        <form id="template-form" class="admin-form">
-          <input name="documentId" type="hidden" />
-          <label>タイトル<input name="title" maxlength="100" required /></label>
-          <label>概要<textarea name="description" maxlength="2000" rows="3"></textarea></label>
-          <label>想定学習日数<input name="durationDays" type="number" min="1" max="3650" step="1" required /></label>
-          <label>タスク（JSON配列）
-            <textarea name="tasks" rows="7" required spellcheck="false">[
-  { "title": "学習タスク", "dayOffset": 0 }
-]</textarea>
-          </label>
-          <p class="form-hint">各要素は {"title":"タスク名","dayOffset":0} の形式です。dayOffsetは開始日からの日数（0始まり）で、想定学習日数の範囲内にします。</p>
-          <label class="admin-toggle"><input name="isPublished" type="checkbox" /> 公開する</label>
-          <p class="form-hint admin-form-status" role="status" aria-live="polite"></p>
-          <div class="modal-actions"><button class="button button-quiet" type="button" data-reset-admin-form="template-form">入力をクリア</button><button class="button button-primary" type="submit">テンプレートを保存</button></div>
-        </form>
-        <div class="admin-record-list" id="admin-template-list"></div>
-      </section>
-    </main>
-
-    <main class="page-shell maintenance-page" id="maintenance-view" hidden>
-      <section class="panel maintenance-panel" aria-labelledby="maintenance-heading">
-        <p class="eyebrow">MAINTENANCE</p>
-        <h1 id="maintenance-heading">メンテナンス中</h1>
-        <p id="maintenance-message"></p>
-        <p>管理者は管理画面から状態を確認できます。</p>
-      </section>
-    </main>
-
     <dialog id="menu-dialog" class="menu-dialog" aria-label="メニュー">
       <div class="menu-heading">
         <span>メニュー</span>
@@ -291,7 +235,9 @@
       <button class="menu-item" type="button" data-menu-home>ホーム <span aria-hidden="true">→</span></button>
       <button class="menu-item" type="button" data-menu-calendar>カレンダー <span aria-hidden="true">→</span></button>
       <button class="menu-item" type="button" data-menu-record>記録 <span aria-hidden="true">→</span></button>
+      <button class="menu-item" type="button" data-menu-announcements>お知らせ <span class="menu-unread-badge" data-menu-unread-badge aria-label="未読のお知らせあり" hidden></span><span aria-hidden="true">→</span></button>
       <button class="menu-item" type="button" data-menu-settings>設定 <span aria-hidden="true">→</span></button>
+      <a class="menu-item admin-menu-item" href="./admin" data-admin-page-link hidden>管理者ページ <span aria-hidden="true">→</span></a>
     </dialog>
 
     <nav class="bottom-nav" aria-label="メインメニュー">
@@ -307,11 +253,30 @@
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6M12 2v3"/></svg>
         <span>記録</span>
       </button>
+      <button class="bottom-nav-item announcements-nav-item" type="button" data-menu-announcements>
+        <span class="bottom-nav-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></svg>
+          <span class="notification-badge" data-announcements-badge aria-label="未読のお知らせあり" hidden></span>
+        </span>
+        <span>お知らせ</span>
+      </button>
       <button class="bottom-nav-item" type="button" data-menu-settings>
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h6m4 0h6M4 12h2m4 0h10M4 18h10m4 0h2"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></svg>
         <span>設定</span>
       </button>
     </nav>
+
+    <main id="announcements-view" class="page-shell announcements-page" hidden>
+      <section class="announcements-panel" aria-labelledby="announcements-title">
+        <div class="settings-header">
+          <div><p class="eyebrow">ANNOUNCEMENTS</p><h1 id="announcements-title">お知らせ</h1></div>
+          <button class="button button-secondary button-small" type="button" data-announcements-home>ホームへ戻る</button>
+        </div>
+        <p class="form-hint" id="announcements-status" role="status" aria-live="polite"></p>
+        <div class="announcement-list" id="announcement-list"></div>
+        <p class="muted-empty" id="announcements-empty" hidden>現在公開中のお知らせはありません。</p>
+      </section>
+    </main>
 
     <main id="recording-view" class="recording-view" hidden>
       <section id="recording-task-select" class="recording-task-select" aria-labelledby="recording-select-title" hidden>
@@ -364,12 +329,12 @@
             <div class="calendar-grid" id="calendar-grid" role="grid" aria-label="月間カレンダー"></div>
             <div class="study-heatmap-legend" aria-label="勉強時間の色分け">
               <span class="study-heatmap-label">勉強時間・達成状況</span>
-              <span class="study-heatmap-key"><i></i>0分</span>
-              <span class="study-heatmap-key level-1"><i></i>1分〜30分未満</span>
-              <span class="study-heatmap-key level-2"><i></i>30分〜1時間未満</span>
-              <span class="study-heatmap-key level-3"><i></i>1時間〜2時間未満</span>
-              <span class="study-heatmap-key level-4"><i></i>2時間〜3時間未満</span>
-              <span class="study-heatmap-key level-5"><i></i>3時間以上</span>
+              <span class="study-heatmap-key"><i></i>00:00:00</span>
+              <span class="study-heatmap-key level-1"><i></i>00:01:00〜00:30:00未満</span>
+              <span class="study-heatmap-key level-2"><i></i>00:30:00〜01:00:00未満</span>
+              <span class="study-heatmap-key level-3"><i></i>01:00:00〜02:00:00未満</span>
+              <span class="study-heatmap-key level-4"><i></i>02:00:00〜03:00:00未満</span>
+              <span class="study-heatmap-key level-5"><i></i>03:00:00以上</span>
               <span class="study-heatmap-key study-over-minimum-key"><i></i>実績記録あり</span>
             </div>
           </section>
@@ -435,10 +400,23 @@
           </div>
           <p class="form-hint" data-google-connected hidden>Googleアカウントと連携済みです。データはクラウドに同期されます。</p>
         </section>
+        <section class="settings-backup" aria-labelledby="settings-legal-title">
+          <h2 id="settings-legal-title">規約・ポリシー</h2>
+          <p class="form-hint">本サービスの利用規約とプライバシーポリシーを確認できます。</p>
+          <a class="button button-secondary" href="./terms/terms-of-service.html" target="_blank" rel="noopener">利用規約</a>
+          <a class="button button-secondary" href="./terms/privacy-policy.html" target="_blank" rel="noopener">プライバシーポリシー</a>
+        </section>
+        <section class="settings-backup" aria-labelledby="settings-contact-title">
+          <h2 id="settings-contact-title">お問い合わせ</h2>
+          <p class="form-hint">不具合報告や追加機能のご要望はこちらから送信できます。</p>
+          <button class="button button-secondary" type="button" data-open-dialog="contact-dialog">お問い合わせ</button>
+        </section>
         <section class="settings-backup" aria-labelledby="settings-backup-title">
           <h2 id="settings-backup-title">データのバックアップ</h2>
-          <p class="form-hint">学習記録を含むすべてのデータをJSONファイルに書き出します。科目や記録を変更・削除する前に保存してください。</p>
+          <p class="form-hint">学習記録を含むすべてのデータをJSONファイルに書き出します。バックアップから読み込むと、現在のデータはすべて置き換わります。</p>
           <button class="button button-secondary" type="button" data-export-backup>データを書き出す</button>
+          <button class="button button-secondary" type="button" data-import-backup>バックアップを読み込む</button>
+          <input type="file" accept=".json,application/json" data-backup-file hidden />
           <p class="form-hint" data-backup-status role="status" aria-live="polite"></p>
         </section>
         <section class="settings-backup settings-danger-zone" aria-labelledby="account-delete-title" data-account-delete-section>
@@ -472,6 +450,26 @@
         <label>メモ <span class="optional">(任意)</span><textarea name="memo" maxlength="2000" rows="3" placeholder="イベントについてのメモ"></textarea></label>
         <p class="form-error" aria-live="polite"></p>
         <div class="modal-actions"><button class="button button-quiet" type="button" data-close-dialog>キャンセル</button><button class="button button-primary" type="submit">イベントを保存</button></div>
+      </form>
+    </dialog>
+
+    <dialog id="contact-dialog" class="modal">
+      <form id="contact-form">
+        <div class="modal-heading">
+          <div><p class="eyebrow">CONTACT</p><h2>お問い合わせ</h2></div>
+          <button class="icon-button" type="button" data-close-dialog aria-label="閉じる">×</button>
+        </div>
+        <label>ジャンル
+          <select name="category" required>
+            <option value="bug">不具合報告</option>
+            <option value="feature">追加機能要望</option>
+            <option value="other">その他</option>
+          </select>
+        </label>
+        <label>お問い合わせ内容<textarea name="message" maxlength="5000" rows="6" required placeholder="内容を入力してください"></textarea></label>
+        <p class="form-hint" data-contact-status role="status" aria-live="polite"></p>
+        <p class="form-error" aria-live="polite"></p>
+        <div class="modal-actions"><button class="button button-quiet" type="button" data-close-dialog>キャンセル</button><button class="button button-primary" type="submit">送信</button></div>
       </form>
     </dialog>
 
@@ -631,7 +629,10 @@
           <div class="quick-amounts" data-target="actual">
             <button type="button" class="quick-minus" data-add="-1">−1</button><button type="button" data-add="1">＋1</button><button type="button" data-add="5">＋5</button><button type="button" data-add="10">＋10</button>
           </div>
-          <label id="task-record-minutes-field">勉強時間（分）<input name="minutes" type="number" min="0" step="1" value="0" required /></label>
+          <div class="form-row" id="task-record-minutes-field">
+            <label>勉強時間（時）<input name="hours" type="number" min="0" step="1" value="0" required /></label>
+            <label>勉強時間（分）<input name="minutes" type="number" min="0" max="59" step="1" value="0" required /></label>
+          </div>
         </div>
         <label id="task-record-memo-field">メモ <span class="optional">(任意)</span><textarea name="memo" maxlength="2000" rows="4" placeholder="このタスクについてのメモ"></textarea></label>
         <p class="form-error" aria-live="polite"></p>
@@ -696,9 +697,10 @@
           <select name="taskId" required></select>
         </label>
         <div class="form-row">
-          <label>勉強時間（分）<input name="minutes" type="number" min="0" step="1" value="0" required /></label>
-          <label>実施量<input name="amount" type="number" min="0" step="1" value="0" required /></label>
+          <label>勉強時間（時）<input name="hours" type="number" min="0" step="1" value="0" required /></label>
+          <label>勉強時間（分）<input name="minutes" type="number" min="0" max="59" step="1" value="0" required /></label>
         </div>
+        <label>実施量<input name="amount" type="number" min="0" step="1" value="0" required /></label>
         <p class="form-hint" id="study-log-unit">タスクの単位に合わせて入力してください。</p>
         <p class="form-error" aria-live="polite"></p>
         <div class="modal-actions"><button class="button button-quiet" type="button" data-close-dialog>キャンセル</button><button class="button button-primary" type="submit">記録を追加</button></div>

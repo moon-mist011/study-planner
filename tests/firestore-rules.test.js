@@ -35,9 +35,15 @@ test("authenticated users can access their planner state and study records", asy
   const firestore = testEnvironment.authenticatedContext("user-1").firestore();
   const stateRef = doc(firestore, "users/user-1/planner/state");
   const recordRef = doc(firestore, "users/user-1/planner/state/studyLogs/task-1_2026-12-01");
+  const directoryRef = doc(firestore, "userDirectory/user-1");
+  const readRef = doc(firestore, "users/user-1/planner/state/announcementReads/announcement-1");
 
   await assertSucceeds(setDoc(stateRef, { state: { tasks: [] } }));
   await assertSucceeds(getDoc(stateRef));
+  await assertSucceeds(setDoc(directoryRef, { registered: true }));
+  await assertSucceeds(getDoc(directoryRef));
+  await assertSucceeds(setDoc(readRef, { readAt: "now" }));
+  await assertSucceeds(getDoc(readRef));
   await assertSucceeds(setDoc(recordRef, {
     taskId: "task-1",
     date: "2026-12-01",
