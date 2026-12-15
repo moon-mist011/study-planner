@@ -32,6 +32,38 @@
           </span>
         </div>
 
+        <section class="panel admin-panel" aria-labelledby="admin-users-heading">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">USERS</p>
+              <h2 id="admin-users-heading">利用者の利用状況</h2>
+            </div>
+          </div>
+          <p class="admin-user-summary" id="admin-user-summary" role="status" aria-live="polite">
+            利用状況を読み込んでいます。
+          </p>
+          <div class="admin-user-table-wrap">
+            <table class="admin-user-table">
+              <thead>
+                <tr>
+                  <th scope="col">アカウント名</th>
+                  <th scope="col">メールアドレス</th>
+                  <th scope="col">UID</th>
+                  <th scope="col">最終ログイン</th>
+                  <th scope="col">最終利用</th>
+                  <th scope="col">タスク</th>
+                  <th scope="col">完了</th>
+                  <th scope="col">累計学習時間</th>
+                  <th scope="col">詳細</th>
+                </tr>
+              </thead>
+              <tbody id="admin-user-list">
+                <tr><td colspan="9">利用状況を読み込んでいます。</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
       <section class="panel admin-panel" aria-labelledby="admin-system-heading">
         <div class="section-heading">
           <div><p class="eyebrow">SYSTEM</p><h2 id="admin-system-heading">システム設定</h2></div>
@@ -111,6 +143,46 @@
         <div class="admin-list" id="admin-template-list"></div>
         </section>
       </div>
+        <dialog class="modal analytics-dialog admin-user-detail-dialog" id="admin-user-detail-dialog" aria-labelledby="admin-user-detail-heading">
+          <div class="modal-heading">
+            <h2 id="admin-user-detail-heading">利用者の詳細</h2>
+            <button class="icon-button" type="button" data-close-user-details aria-label="閉じる">×</button>
+          </div>
+          <p class="form-hint" id="admin-user-detail-status" role="status" aria-live="polite"></p>
+          <div id="admin-user-detail-content" hidden>
+            <div class="admin-user-detail-summary" id="admin-user-detail-summary"></div>
+            <h3>学習記録</h3>
+            <div class="admin-user-table-wrap">
+              <table class="admin-user-table">
+                <thead>
+                  <tr>
+                    <th scope="col">日付</th>
+                    <th scope="col">タスク</th>
+                    <th scope="col">科目</th>
+                    <th scope="col">実施量</th>
+                    <th scope="col">学習時間</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-user-study-records"></tbody>
+              </table>
+            </div>
+            <h3>タスク一覧</h3>
+            <div class="admin-user-table-wrap">
+              <table class="admin-user-table">
+                <thead>
+                  <tr>
+                    <th scope="col">タスク</th>
+                    <th scope="col">科目</th>
+                    <th scope="col">予定日</th>
+                    <th scope="col">進捗</th>
+                    <th scope="col">状態</th>
+                  </tr>
+                </thead>
+                <tbody id="admin-user-detail-tasks"></tbody>
+              </table>
+            </div>
+          </div>
+        </dialog>
     </main>
     <script type="module" src="./admin.js"></script>
   </body>

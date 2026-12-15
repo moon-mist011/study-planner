@@ -717,6 +717,13 @@ dialog[open], dialog[open] * { overscroll-behavior: contain; }
 .admin-user-table th { color: #525962; background: #f7f8fa; }
 .admin-user-table td { color: var(--ink); }
 .admin-user-table td:nth-child(1), .admin-user-table td:nth-child(2) { max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+.admin-user-detail-dialog { width: min(940px, calc(100% - 20px)); }
+.admin-user-detail-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin: 16px 0 24px; }
+.admin-user-detail-metric { display: grid; gap: 4px; padding: 11px; border: 1px solid var(--line); border-radius: 8px; background: #fbfcfd; }
+.admin-user-detail-metric strong { overflow-wrap: anywhere; font-size: 13px; }
+.admin-user-detail-metric span { color: var(--muted); font-size: 10px; }
+.admin-user-detail-dialog .admin-user-table-wrap { max-height: 340px; }
+.admin-user-detail-dialog .admin-user-table-wrap + h3 { margin-top: 24px; }
 .admin-user-analytics-button { padding: 3px 6px; border: 0; border-radius: 5px; color: var(--blue-dark); background: transparent; font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .admin-user-analytics-button:hover, .admin-user-analytics-button:focus-visible { background: #e9eef4; }
 .maintenance-screen { display: grid; min-height: calc(100vh - 130px); place-items: center; padding-top: 24px; padding-bottom: 24px; }

@@ -10,6 +10,7 @@ let firestoreApi;
 let database;
 let announcementDocuments = new Map();
 let templateDocuments = new Map();
+let userDirectoryDocuments = new Map();
 let adminInitialized = false;
 
 function setStatus(message, isError = false) {
@@ -62,7 +63,244 @@ function renderDocuments(snapshot, list, targetMap, type) {
   }
 }
 
+function formatActivityDate(timestamp) {
+  if (!timestamp || typeof timestamp.toDate !== "function") return "—";
+  return new Intl.DateTimeFormat("ja-JP", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(timestamp.toDate());
+}
+
+function formatStudyDuration(seconds) {
+  const totalMinutes = Math.floor((Number(seconds) || 0) / 60);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return hours > 0 ? `${hours}時間${minutes}分` : `${minutes}分`;
+}
+
+function renderUsers(snapshot) {
+  const list = document.querySelector("#admin-user-list");
+  const summary = document.querySelector("#admin-user-summary");
+  userDirectoryDocuments = new Map();
+  const users = snapshot.docs
+    .map((userDocument) => {
+      const user = { ...userDocument.data(), uid: userDocument.id };
+      userDirectoryDocuments.set(user.uid, user);
+      return user;
+    })
+    .sort((a, b) => {
+      const aTime = a.lastSeenAt?.toMillis?.() || 0;
+      const bTime = b.lastSeenAt?.toMillis?.() || 0;
+      return bTime - aTime;
+    });
+
+  summary.replaceChildren();
+  const count = document.createElement("strong");
+  count.textContent = `${users.length}人`;
+  const caption = document.createElement("span");
+  caption.textContent = "利用登録のあるGoogleアカウント";
+  summary.append(count, caption);
+
+  list.replaceChildren();
+  if (users.length === 0) {
+    const row = list.insertRow();
+    const cell = row.insertCell();
+    cell.colSpan = 9;
+    cell.textContent = "利用状況はまだありません。";
+    return;
+  }
+
+  for (const user of users) {
+    const row = list.insertRow();
+    const values = [
+      user.displayName || "（名前未設定）",
+      user.email || "—",
+      user.uid,
+      formatActivityDate(user.lastSeenAt),
+      formatActivityDate(user.lastActivityAt),
+      Number.isFinite(user.taskCount) ? user.taskCount : "—",
+      Number.isFinite(user.completedTaskCount) ? user.completedTaskCount : "—",
+      Number.isFinite(user.studySeconds) ? formatStudyDuration(user.studySeconds) : "—",
+    ];
+    for (const value of values) {
+      const cell = row.insertCell();
+      cell.textContent = String(value);
+    }
+    const detailCell = row.insertCell();
+    detailCell.append(createButton(
+      "詳細",
+      "button button-secondary button-small",
+      "showUserDetails",
+      user.uid,
+    ));
+  }
+}
+
+function addDetailMetric(container, label, value) {
+  const metric = document.createElement("div");
+  metric.className = "admin-user-detail-metric";
+  const valueElement = document.createElement("strong");
+  valueElement.textContent = String(value);
+  const labelElement = document.createElement("span");
+  labelElement.textContent = label;
+  metric.append(valueElement, labelElement);
+  container.append(metric);
+}
+
+function appendEmptyTableRow(tableBody, columnCount, message) {
+  const row = tableBody.insertRow();
+  const cell = row.insertCell();
+  cell.colSpan = columnCount;
+  cell.textContent = message;
+}
+
+function getUserStudyRecords(stateData, storedState, studySnapshot) {
+  const records = studySnapshot.docs.map((recordDocument) => recordDocument.data());
+  if (stateData.studyRecordsVersion === 1 || records.length > 0) return records;
+
+  for (const task of storedState.tasks || []) {
+    if (task.date && Number(task.studySeconds) > 0) {
+      records.push({
+        taskId: task.id,
+        date: task.date,
+        seconds: Number(task.studySeconds),
+        amount: 0,
+      });
+    }
+    if (Array.isArray(task.studyLogs)) {
+      records.push(...task.studyLogs.map((record) => ({ ...record, taskId: task.id })));
+    }
+  }
+  return records;
+}
+
+function renderUserDetails(user, stateData, studySnapshot) {
+  const content = document.querySelector("#admin-user-detail-content");
+  const summary = document.querySelector("#admin-user-detail-summary");
+  const studyList = document.querySelector("#admin-user-study-records");
+  const taskList = document.querySelector("#admin-user-detail-tasks");
+  const storedState = stateData.state && typeof stateData.state === "object" ? stateData.state : {};
+  const tasks = Array.isArray(storedState.tasks) ? storedState.tasks : [];
+  const countItems = (key) => Array.isArray(storedState[key]) ? storedState[key].length : 0;
+  const records = getUserStudyRecords(stateData, storedState, studySnapshot)
+    .filter((record) => record && typeof record.taskId === "string"
+      && typeof record.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(record.date)
+      && Number.isSafeInteger(record.seconds) && record.seconds >= 0
+      && Number.isSafeInteger(record.amount) && record.amount >= 0)
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const tasksById = new Map(tasks.map((task) => [task.id, task]));
+  const totalSeconds = records.reduce((total, record) => total + record.seconds, 0);
+  const totalAmount = records.reduce((total, record) => total + record.amount, 0);
+  const completedTasks = tasks.filter((task) => task.completed === true).length;
+  const dates = new Set(records.map((record) => record.date));
+
+  document.querySelector("#admin-user-detail-heading").textContent =
+    `${user.displayName || user.email || user.uid} の利用状況`;
+  summary.replaceChildren();
+  [
+    ["アカウント名", user.displayName || "—"],
+    ["メールアドレス", user.email || "—"],
+    ["UID", user.uid],
+    ["最終ログイン", formatActivityDate(user.lastSeenAt)],
+    ["最終利用", formatActivityDate(user.lastActivityAt)],
+    ["予定タスク", tasks.length],
+    ["完了タスク", `${completedTasks} / ${tasks.length}`],
+    ["イベント・長期計画", `${countItems("events")} / ${countItems("goals")}`],
+    ["小テスト・提出物", countItems("quizzes")],
+    ["週間プール", countItems("pools")],
+    ["学習記録", `${records.length}件・${dates.size}日`],
+    ["記録上の学習時間", formatStudyDuration(totalSeconds)],
+    ["記録上の実施量", totalAmount],
+  ].forEach(([label, value]) => addDetailMetric(summary, label, value));
+
+  studyList.replaceChildren();
+  for (const record of records) {
+    const task = tasksById.get(record.taskId);
+    const row = studyList.insertRow();
+    [
+      record.date,
+      task?.title || "（タスク情報なし）",
+      task?.subject || "—",
+      record.amount > 0 ? `${record.amount}${task?.unit ? ` ${task.unit}` : ""}` : "—",
+      formatStudyDuration(record.seconds),
+    ].forEach((value) => {
+      row.insertCell().textContent = String(value);
+    });
+  }
+  if (records.length === 0) appendEmptyTableRow(studyList, 5, "学習記録はありません。");
+
+  taskList.replaceChildren();
+  const sortedTasks = [...tasks].sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+  for (const task of sortedTasks) {
+    const row = taskList.insertRow();
+    const progress = Number.isFinite(task.actual) && Number.isFinite(task.minimum)
+      ? `${task.actual} / ${task.minimum}`
+      : "—";
+    const taskStatus = task.completed === true
+      ? "完了"
+      : task.status === "archived" ? "アーカイブ" : "未完了";
+    [
+      task.title || "（タイトルなし）",
+      task.subject || "—",
+      task.date || "—",
+      progress,
+      taskStatus,
+    ].forEach((value) => {
+      row.insertCell().textContent = String(value);
+    });
+  }
+  if (tasks.length === 0) appendEmptyTableRow(taskList, 5, "タスクはありません。");
+  content.hidden = false;
+}
+
+let userDetailRequest = 0;
+
+async function showUserDetails(uid) {
+  const requestId = ++userDetailRequest;
+  const dialog = document.querySelector("#admin-user-detail-dialog");
+  const status = document.querySelector("#admin-user-detail-status");
+  const content = document.querySelector("#admin-user-detail-content");
+  const user = userDirectoryDocuments.get(uid);
+  if (!user) {
+    setStatus("利用者情報が見つかりません。", true);
+    return;
+  }
+  document.querySelector("#admin-user-detail-heading").textContent =
+    `${user.displayName || user.email || uid} の利用状況`;
+  status.textContent = "詳細な利用状況を読み込んでいます。";
+  content.hidden = true;
+  if (!dialog.open) dialog.showModal();
+  try {
+    const stateReference = firestoreApi.doc(database, "users", uid, "planner", "state");
+    const [stateSnapshot, studySnapshot] = await Promise.all([
+      firestoreApi.getDoc(stateReference),
+      firestoreApi.getDocs(firestoreApi.collection(stateReference, "studyLogs")),
+    ]);
+    if (requestId !== userDetailRequest) return;
+    if (!stateSnapshot.exists()) {
+      status.textContent = "保存された学習計画はありません。";
+      return;
+    }
+    renderUserDetails(user, stateSnapshot.data(), studySnapshot);
+    status.textContent = "個人情報を含む利用状況です。運営・保守に必要な範囲で取り扱ってください。";
+  } catch (error) {
+    console.error("利用者の詳細な利用状況を読み込めませんでした。", error);
+    status.textContent = `詳細を読み込めませんでした: ${error.code || "unknown"}`;
+  }
+}
+
 function watchAdminData() {
+  firestoreApi.onSnapshot(
+    firestoreApi.collection(database, "userDirectory"),
+    (snapshot) => {
+      renderUsers(snapshot);
+      setRealtimeIndicator(true);
+    },
+    (error) => {
+      document.querySelector("#admin-user-summary").textContent = "利用者の利用状況を読み込めませんでした。";
+      setStatus(`利用状況を読み込めませんでした: ${error.code || "unknown"}`, true);
+    },
+  );
   firestoreApi.onSnapshot(
     firestoreApi.doc(database, "system", "config"),
     (snapshot) => {
@@ -138,6 +376,13 @@ async function initializeAdmin() {
 }
 
 function initializeAdminForms() {
+  const detailDialog = document.querySelector("#admin-user-detail-dialog");
+  detailDialog.addEventListener("click", (event) => {
+    if (event.target === detailDialog || event.target.closest("[data-close-user-details]")) {
+      detailDialog.close();
+    }
+  });
+
   document.querySelector("#admin-system-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     try {
@@ -233,6 +478,11 @@ function initializeAdminForms() {
   document.addEventListener("click", async (event) => {
     const target = event.target;
     if (!(target instanceof Element)) return;
+    const userDetailsButton = target.closest("[data-show-user-details]");
+    if (userDetailsButton) {
+      await showUserDetails(userDetailsButton.dataset.showUserDetails);
+      return;
+    }
     const editAnnouncement = target.closest("[data-edit-announcement]");
     const deleteAnnouncement = target.closest("[data-delete-announcement]");
     const editTemplate = target.closest("[data-edit-template]");
