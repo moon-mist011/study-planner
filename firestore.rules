@@ -10,14 +10,27 @@ service cloud.firestore {
       allow read: if request.auth != null && (request.auth.uid == userId || isAdmin());
       allow write: if request.auth != null
         && request.auth.uid == userId
-        && request.resource.data.keys().hasOnly(['registered', 'email', 'displayName', 'lastSeenAt', 'updatedAt', 'studyCount', 'completedTaskCount', 'studySeconds'])
+        && request.resource.data.keys().hasOnly(['registered', 'email', 'displayName', 'lastSeenAt', 'lastActivityAt', 'updatedAt', 'clientUpdatedAt', 'taskCount', 'studyCount', 'completedTaskCount', 'studySeconds'])
+        && (!('registered' in request.resource.data.keys())
+          || request.resource.data.registered is bool)
         && (!('email' in request.resource.data.keys())
           || (request.resource.data.email is string
             && request.resource.data.email.size() <= 320
-            && request.auth.token.email == request.resource.data.email))
+            && (request.resource.data.email == ""
+              || request.auth.token.email == request.resource.data.email)))
         && (!('displayName' in request.resource.data.keys())
           || (request.resource.data.displayName is string
             && request.resource.data.displayName.size() <= 100))
+        && (!('lastSeenAt' in request.resource.data.keys())
+          || request.resource.data.lastSeenAt is timestamp)
+        && (!('lastActivityAt' in request.resource.data.keys())
+          || request.resource.data.lastActivityAt is timestamp)
+        && (!('updatedAt' in request.resource.data.keys())
+          || request.resource.data.updatedAt is timestamp)
+        && (!('clientUpdatedAt' in request.resource.data.keys())
+          || (request.resource.data.clientUpdatedAt is int && request.resource.data.clientUpdatedAt >= 0))
+        && (!('taskCount' in request.resource.data.keys())
+          || (request.resource.data.taskCount is int && request.resource.data.taskCount >= 0))
         && (!('studyCount' in request.resource.data.keys())
           || (request.resource.data.studyCount is int && request.resource.data.studyCount >= 0))
         && (!('completedTaskCount' in request.resource.data.keys())

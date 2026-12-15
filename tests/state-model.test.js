@@ -76,12 +76,12 @@ test("task cards contain lap progress bar and always-available completion contro
   assert.match(appSource, /dataset\.pastGroup = "past-events"/);
   assert.match(appSource, /const achieved = task\.dailyTodo/);
   assert.match(appSource, /recorded >= Number\(task\.minimum \|\| 0\)/);
-  assert.match(appSource, /recordedToday < Number\(task\.minimum \|\| 0\)/);
+  assert.match(appSource, /recordedOnTargetDate < Number\(task\.minimum \|\| 0\)/);
   assert.match(appSource, /task\.dailyTodo\s*\n?\s*\? true/);
   const cssSource = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
   assert.match(cssSource, /\.past-events-container, \.past-daily-todos, \.past-schedules \{[^}]*margin: 12px 0 0;/);
   assert.match(cssSource, /\.past-schedule-summary \{[^}]*min-height: 44px;/);
-  assert.match(cssSource, /\.task-main \{[^}]*flex: 1 1 auto;/);
+  assert.match(cssSource, /\.task-main \{[^}]*flex: 1 1 100%;/);
   assert.match(cssSource, /\.task-lap-progress \{[^}]*width: 100%;[^}]*max-width: none;/);
   assert.match(cssSource, /\.task-lap-meta strong \{[^}]*margin-left: auto;[^}]*text-align: right;/);
   assert.match(appSource, /計画の登録から始めましょう/);

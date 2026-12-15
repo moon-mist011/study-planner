@@ -256,3 +256,39 @@ test("authenticated users can only read published templates and cannot write", a
   const unauthenticated = testEnvironment.unauthenticatedContext().firestore();
   await assertFails(getDoc(doc(unauthenticated, "planTemplates/published")));
 });
+
+test("userDirectory accepts the exact payload writeCloudState sends", async () => {
+  const firestore = testEnvironment
+    .authenticatedContext("user-1", { email: "user1@example.com" })
+    .firestore();
+  const directoryRef = doc(firestore, "userDirectory/user-1");
+  const payload = {
+    registered: true,
+    email: "user1@example.com",
+    displayName: "User One",
+    lastActivityAt: Timestamp.now(),
+    updatedAt: Timestamp.now(),
+    clientUpdatedAt: 1765800000000,
+    taskCount: 3,
+    completedTaskCount: 1,
+    studySeconds: 600,
+  };
+  await assertSucceeds(setDoc(directoryRef, payload, { merge: true }));
+  // 2回目（mergeで既存キーが残るケース）も通ること
+  await assertSucceeds(setDoc(directoryRef, payload, { merge: true }));
+
+  // emailが空文字（currentUser.emailが無い場合）も通ること
+  const noEmailFirestore = testEnvironment.authenticatedContext("user-3").firestore();
+  await assertSucceeds(setDoc(
+    doc(noEmailFirestore, "userDirectory/user-3"),
+    { ...payload, email: "", displayName: "" },
+    { merge: true },
+  ));
+
+  // 他人のemailを名乗る書き込みは拒否されること
+  await assertFails(setDoc(
+    directoryRef,
+    { ...payload, email: "someone-else@example.com" },
+    { merge: true },
+  ));
+});

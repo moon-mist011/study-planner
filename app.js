@@ -4282,6 +4282,8 @@ function carryOverdueTasksToToday() {
     if (existingTodayTask) {
       existingTodayTask.status = "active";
       existingTodayTask.memo = [existingTodayTask.memo, memo].filter((value, index, values) => value && values.indexOf(value) === index).join("\n");
+      existingTodayTask.studyLogs ||= [];
+      existingTodayTask.studyLogs.push({ date: today, seconds: 0, amount: carryAmount });
       existingTodayTask.actual = (existingTodayTask.actual || 0) + carryAmount;
       return;
     }
