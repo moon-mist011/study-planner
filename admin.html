@@ -154,6 +154,10 @@
             <h2 id="admin-user-detail-heading">利用者の詳細</h2>
             <button class="icon-button" type="button" data-close-user-details aria-label="閉じる">×</button>
           </div>
+          <div class="admin-user-contact-actions">
+            <button class="button button-primary" type="button" id="admin-user-notify-open">通知</button>
+            <button class="button button-secondary" type="button" id="admin-user-email-open">メール</button>
+          </div>
           <p class="form-hint" id="admin-user-detail-status" role="status" aria-live="polite"></p>
           <div id="admin-user-detail-content" hidden>
             <div class="admin-user-detail-summary" id="admin-user-detail-summary"></div>
@@ -188,6 +192,47 @@
               </table>
             </div>
           </div>
+        </dialog>
+        <dialog class="modal admin-compose-dialog" id="admin-notification-compose-dialog" aria-labelledby="admin-notification-compose-heading">
+          <form id="admin-notification-form">
+            <div class="modal-heading">
+              <h2 id="admin-notification-compose-heading">アプリ内通知</h2>
+              <button class="icon-button" type="button" data-close-compose aria-label="閉じる">×</button>
+            </div>
+            <p class="modal-description" id="admin-notification-recipient"></p>
+            <label>タイトル
+              <input type="text" id="admin-notification-title" maxlength="100" required />
+            </label>
+            <label>本文
+              <textarea id="admin-notification-body" rows="5" maxlength="5000" required></textarea>
+            </label>
+            <p class="form-hint" id="admin-notification-status" role="status" aria-live="polite"></p>
+            <div class="modal-actions">
+              <button class="button button-quiet" type="button" data-close-compose>キャンセル</button>
+              <button class="button button-primary" type="submit">通知を送る</button>
+            </div>
+          </form>
+        </dialog>
+        <dialog class="modal admin-compose-dialog" id="admin-email-compose-dialog" aria-labelledby="admin-email-compose-heading">
+          <form id="admin-email-form">
+            <div class="modal-heading">
+              <h2 id="admin-email-compose-heading">メール送信</h2>
+              <button class="icon-button" type="button" data-close-compose aria-label="閉じる">×</button>
+            </div>
+            <p class="modal-description" id="admin-email-recipient"></p>
+            <label>件名
+              <input type="text" id="admin-email-subject" maxlength="200" value="Study Plannerからのお知らせ" required />
+            </label>
+            <label>本文
+              <textarea id="admin-email-body" rows="6" maxlength="10000" required></textarea>
+            </label>
+            <p class="form-hint">送信にはFirebaseのメール配信拡張機能の設定が必要です。</p>
+            <p class="form-hint" id="admin-email-status" role="status" aria-live="polite"></p>
+            <div class="modal-actions">
+              <button class="button button-quiet" type="button" data-close-compose>キャンセル</button>
+              <button class="button button-primary" type="submit">メールを送信</button>
+            </div>
+          </form>
         </dialog>
     </main>
     <script type="module" src="./admin.js"></script>

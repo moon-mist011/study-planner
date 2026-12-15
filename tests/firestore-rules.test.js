@@ -8,11 +8,14 @@ import {
 } from "@firebase/rules-unit-testing";
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
   query,
   setDoc,
+  Timestamp,
+  updateDoc,
   where,
 } from "firebase/firestore";
 
@@ -110,6 +113,61 @@ test("unauthenticated users cannot access planner data", async () => {
   await assertFails(setDoc(stateRef, { state: { tasks: [] } }));
   await assertFails(getDoc(recordRef));
   await assertFails(setDoc(recordRef, { taskId: "task-1" }));
+});
+
+test("admins can send private notifications and recipient-bound emails", async () => {
+  const adminFirestore = testEnvironment.authenticatedContext("admin-user", { role: "admin" }).firestore();
+  const targetUid = "user-2";
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), `userDirectory/${targetUid}`), {
+      email: "student@example.com",
+    });
+  });
+
+  const notificationRef = doc(
+    adminFirestore,
+    `users/${targetUid}/planner/state/adminNotifications/notice-1`,
+  );
+  await assertSucceeds(setDoc(notificationRef, {
+    title: "ご連絡",
+    body: "アプリ内の個別通知です。",
+    createdAt: Timestamp.now(),
+    readAt: null,
+    createdBy: "admin-user",
+  }));
+  await assertFails(getDoc(notificationRef));
+
+  const targetFirestore = testEnvironment.authenticatedContext(targetUid).firestore();
+  const targetNotificationRef = doc(
+    targetFirestore,
+    `users/${targetUid}/planner/state/adminNotifications/notice-1`,
+  );
+  await assertSucceeds(getDoc(targetNotificationRef));
+  await assertSucceeds(updateDoc(targetNotificationRef, { readAt: Timestamp.now() }));
+  await assertFails(updateDoc(targetNotificationRef, { body: "内容を書き換える" }));
+  await assertSucceeds(deleteDoc(targetNotificationRef));
+
+  const emailRef = doc(adminFirestore, "mail", "message-1");
+  await assertSucceeds(setDoc(emailRef, {
+    recipientUid: targetUid,
+    to: "student@example.com",
+    message: { subject: "ご連絡", text: "メール本文です。" },
+    createdAt: Timestamp.now(),
+  }));
+  await assertFails(setDoc(doc(adminFirestore, "mail", "wrong-recipient"), {
+    recipientUid: targetUid,
+    to: "other@example.com",
+    message: { subject: "ご連絡", text: "メール本文です。" },
+    createdAt: Timestamp.now(),
+  }));
+  const userFirestore = testEnvironment.authenticatedContext("user-1").firestore();
+  await assertFails(setDoc(doc(userFirestore, "mail", "user-message"), {
+    recipientUid: targetUid,
+    to: "student@example.com",
+    message: { subject: "ご連絡", text: "メール本文です。" },
+    createdAt: Timestamp.now(),
+  }));
+  await assertFails(getDoc(emailRef));
 });
 
 test("authenticated users can only read published announcements and cannot write", async () => {

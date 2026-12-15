@@ -40,7 +40,12 @@ test("merges guest planner data into an account without replacing unrelated clou
   assert.deepEqual(merged.events.map((event) => event.id), ["cloud-event", "guest-event"]);
   assert.deepEqual(merged.tasks.map((task) => task.id), ["shared-task", "guest-task"]);
   assert.equal(merged.tasks[0].title, "連携側の同一ID");
-  assert.deepEqual(merged.settings, { subjects: ["ゲスト科目"], periodCount: 4 });
+  assert.deepEqual(merged.settings, {
+    subjects: ["ゲスト科目"],
+    periodCount: 4,
+    weeklyTargetMinutes: 0,
+    monthlyTargetMinutes: 0,
+  });
 });
 
 test("calculates unlimited lap progress from cumulative task records", () => {

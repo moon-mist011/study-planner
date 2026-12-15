@@ -39,7 +39,7 @@ export function emptyState() {
     pools: [],
     tasks: [],
     studyTimer: null,
-    settings: { subjects: [...DEFAULT_SUBJECTS], periodCount: DEFAULT_PERIOD_COUNT },
+    settings: { subjects: [...DEFAULT_SUBJECTS], periodCount: DEFAULT_PERIOD_COUNT, weeklyTargetMinutes: 0, monthlyTargetMinutes: 0 },
   };
 }
 
@@ -121,8 +121,6 @@ export function shouldShowTaskInPast(task, state, today) {
   if (task.dailyTodo) {
     return (task.dailyTodoCompletedDates || []).some((date) => date < today);
   }
-  const event = getLinkedTaskEvent(task, state);
-  if (event?.end && event.end >= today) return false;
   const deadline = getTaskScheduleDeadline(task, state);
   if (isSubmissionTask(task, state)) {
     return Boolean(task.submitted && deadline && deadline < today);
@@ -130,6 +128,8 @@ export function shouldShowTaskInPast(task, state, today) {
   if (isQuizTask(task, state)) {
     return deadline ? deadline < today : (task.completed || task.status === "closed") && task.date !== today;
   }
+  const event = getLinkedTaskEvent(task, state);
+  if (event?.end && event.end >= today) return false;
   return (task.completed || task.status === "closed")
     && task.date !== today
     && (!isSubmissionTask(task, state) || Boolean(task.submitted));
@@ -207,6 +207,8 @@ export function normalizeState(stored, createId) {
       .slice(0, MAX_SUBJECTS)
     : [];
   const storedPeriodCount = Number(stored.settings?.periodCount);
+  const storedWeeklyTargetMinutes = Number(stored.settings?.weeklyTargetMinutes);
+  const storedMonthlyTargetMinutes = Number(stored.settings?.monthlyTargetMinutes);
   const tasks = Array.isArray(stored.tasks) ? stored.tasks : [];
   const pools = Array.isArray(stored.pools) ? stored.pools : [];
   const quizzes = Array.isArray(stored.quizzes) ? stored.quizzes : [];
@@ -282,6 +284,12 @@ export function normalizeState(stored, createId) {
       periodCount: Number.isSafeInteger(storedPeriodCount) && storedPeriodCount >= 1 && storedPeriodCount <= MAX_PERIOD_COUNT
         ? storedPeriodCount
         : DEFAULT_PERIOD_COUNT,
+      weeklyTargetMinutes: Number.isSafeInteger(storedWeeklyTargetMinutes) && storedWeeklyTargetMinutes >= 0
+        ? storedWeeklyTargetMinutes
+        : 0,
+      monthlyTargetMinutes: Number.isSafeInteger(storedMonthlyTargetMinutes) && storedMonthlyTargetMinutes >= 0
+        ? storedMonthlyTargetMinutes
+        : 0,
     },
   };
 }

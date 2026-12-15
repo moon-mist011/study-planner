@@ -43,6 +43,9 @@ const STORAGE_KEY_PREFIX = "study-agile-state-v1:";
 const PENDING_WRITE_PREFIX = "study-agile-pending-write-v1:";
 const GUEST_STORAGE_KEY = "study-planner-guest-state-v1";
 const GUEST_MIGRATION_KEY = "study-planner-guest-migration-pending-v1";
+const GUEST_ACTIVE_KEY = "study-planner-guest-active-v1";
+const GUEST_CONSENT_VERSION_KEY = "study-planner-terms-consent-version-v1";
+const TERMS_VERSION = "2026-12-15";
 const FIREBASE_VERSION = "11.10.0";
 function svgIcon(paths) {
   return `<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${paths}</svg>`;
@@ -81,6 +84,17 @@ async function initializeSystemConfigAccess(user) {
       },
     );
   } catch (error) {
+    if (error?.code === "auth/popup-blocked") {
+      try {
+        await firebaseAuthApi.signInWithRedirect(
+          firebaseAuth,
+          new firebaseAuthApi.GoogleAuthProvider(),
+        );
+        return;
+      } catch (redirectError) {
+        error = redirectError;
+      }
+    }
     console.error("ユーザーの管理者ロールを確認できませんでした。", error);
     if (currentUser?.uid === user.uid) {
       setAuthMessage("アカウント権限を確認できませんでした。再読み込みしてください。", true);
@@ -89,7 +103,9 @@ async function initializeSystemConfigAccess(user) {
 }
 
 function updateAnnouncementUnreadUI() {
-  const unreadCount = announcements.filter((announcement) => !readAnnouncementIds.has(announcement.id)).length;
+  const announcementUnreadCount = announcements.filter((announcement) => !readAnnouncementIds.has(announcement.id)).length;
+  const personalUnreadCount = adminNotifications.filter((notification) => !readAdminNotificationIds.has(notification.id)).length;
+  const unreadCount = announcementUnreadCount + personalUnreadCount;
   const hasUnread = Boolean(currentUser) && unreadCount > 0;
   elements.announcementsBadge.hidden = !hasUnread;
   elements.menuUnreadBadge.hidden = !hasUnread;
@@ -101,6 +117,7 @@ function updateAnnouncementUnreadUI() {
 
 function renderAnnouncements() {
   const unreadCount = announcements.filter((announcement) => !readAnnouncementIds.has(announcement.id)).length;
+  renderAdminNotifications();
   elements.announcementsList.innerHTML = announcements.map((announcement) => {
     const isRead = readAnnouncementIds.has(announcement.id);
     const isExpanded = expandedAnnouncementIds.has(announcement.id);
@@ -145,6 +162,47 @@ function renderAnnouncements() {
   updateAnnouncementUnreadUI();
 }
 
+function renderAdminNotifications() {
+  const unreadCount = adminNotifications.filter((notification) => !readAdminNotificationIds.has(notification.id)).length;
+  elements.adminNotificationsList.innerHTML = adminNotifications.map((notification) => {
+    const isRead = readAdminNotificationIds.has(notification.id);
+    const isExpanded = expandedAdminNotificationIds.has(notification.id);
+    const titleId = `personal-notification-title-${escapeHtml(notification.id)}`;
+    const bodyId = `personal-notification-body-${escapeHtml(notification.id)}`;
+    const createdDate = notification.createdAt?.toDate
+      ? new Intl.DateTimeFormat("ja-JP", { year: "numeric", month: "long", day: "numeric" })
+        .format(notification.createdAt.toDate())
+      : "";
+    return `<article class="announcement-card${isRead ? " is-read" : ""}">
+      <button class="announcement-toggle" type="button" data-toggle-admin-notification="${escapeHtml(notification.id)}"
+        aria-expanded="${isExpanded}" aria-controls="${bodyId}" aria-labelledby="${titleId}">
+        <span class="announcement-unread-dot" aria-hidden="true"></span>
+        <span class="announcement-heading">
+          <strong id="${titleId}">${escapeHtml(notification.title || "（タイトルなし）")}</strong>
+          <span class="announcement-meta"><span class="announcement-category">個別通知</span>${createdDate ? `<time>${escapeHtml(createdDate)}</time>` : ""}</span>
+        </span>
+        <span class="announcement-chevron" aria-hidden="true">⌄</span>
+      </button>
+      <div class="announcement-body" id="${bodyId}"${isExpanded ? "" : " hidden"}>${escapeHtml(notification.body || "")}</div>
+    </article>`;
+  }).join("");
+  elements.adminNotificationsEmpty.hidden = isGuest || adminNotifications.length > 0;
+  if (isGuest) {
+    elements.adminNotificationsStatus.textContent = "Googleアカウントでログインすると個別通知を確認できます。";
+    elements.adminNotificationsStatus.classList.remove("error");
+  } else if (adminNotificationLoadError) {
+    elements.adminNotificationsStatus.textContent = adminNotificationLoadError;
+    elements.adminNotificationsStatus.classList.add("error");
+  } else if (adminNotificationsLoading) {
+    elements.adminNotificationsStatus.textContent = "個別通知を読み込んでいます。";
+    elements.adminNotificationsStatus.classList.remove("error");
+  } else {
+    elements.adminNotificationsStatus.textContent =
+      unreadCount > 0 ? `未読の個別通知 ${unreadCount} 件` : "新しい個別通知はありません。";
+    elements.adminNotificationsStatus.classList.remove("error");
+  }
+}
+
 function initializeAnnouncements(user) {
   announcementsUnsubscribe?.();
   announcementsUnsubscribe = null;
@@ -154,6 +212,11 @@ function initializeAnnouncements(user) {
   expandedAnnouncementIds = new Set();
   announcementLoadError = "";
   announcementsLoading = Boolean(user);
+  adminNotifications = [];
+  readAdminNotificationIds = new Set();
+  expandedAdminNotificationIds = new Set();
+  adminNotificationLoadError = "";
+  adminNotificationsLoading = Boolean(user);
   renderAnnouncements();
   if (!user) return;
 
@@ -195,9 +258,36 @@ function initializeAnnouncements(user) {
     announcementLoadError = "お知らせの既読状態を読み込めませんでした。";
     renderAnnouncements();
   });
+  const adminNotificationsCollection = firestoreApi.collection(userStateRef, "adminNotifications");
+  const unsubscribeAdminNotifications = firestoreApi.onSnapshot(adminNotificationsCollection, (snapshot) => {
+    if (generation !== announcementsGeneration || currentUser?.uid !== user.uid) return;
+    adminNotifications = snapshot.docs.map((notificationDoc) => ({
+      id: notificationDoc.id,
+      ...notificationDoc.data(),
+    })).sort((left, right) => {
+      const leftTime = left.createdAt?.toMillis?.() || 0;
+      const rightTime = right.createdAt?.toMillis?.() || 0;
+      return rightTime - leftTime;
+    });
+    readAdminNotificationIds = new Set(
+      adminNotifications.filter((notification) => notification.readAt).map((notification) => notification.id),
+    );
+    adminNotificationsLoading = false;
+    adminNotificationLoadError = "";
+    renderAnnouncements();
+  }, (error) => {
+    if (generation !== announcementsGeneration) return;
+    console.error("個別通知を読み込めませんでした。", error);
+    adminNotificationsLoading = false;
+    adminNotificationLoadError = error.code === "permission-denied"
+      ? "個別通知の読み取りが拒否されました。Firestoreルールをデプロイしてください。"
+      : "個別通知を読み込めませんでした。通信状態を確認してください。";
+    renderAnnouncements();
+  });
   announcementsUnsubscribe = () => {
     unsubscribeAnnouncements();
     unsubscribeReads();
+    unsubscribeAdminNotifications();
   };
 }
 
@@ -217,6 +307,22 @@ async function markAnnouncementRead(announcementId) {
   }
 }
 
+async function markAdminNotificationRead(notificationId) {
+  const user = currentUser;
+  if (!user || readAdminNotificationIds.has(notificationId)) return;
+  try {
+    const userStateRef = firestoreApi.doc(firestoreDb, "users", user.uid, "planner", "state");
+    await firestoreApi.updateDoc(
+      firestoreApi.doc(userStateRef, "adminNotifications", notificationId),
+      { readAt: firestoreApi.serverTimestamp() },
+    );
+  } catch (error) {
+    console.error("個別通知を既読にできませんでした。", error);
+    adminNotificationLoadError = "個別通知を既読にできませんでした。通信状態を確認してください。";
+    renderAnnouncements();
+  }
+}
+
 const ICONS = {
   edit: svgIcon('<path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1Z"/><path d="M14.5 6.5l3 3"/>'),
   trash: svgIcon('<path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/>'),
@@ -232,6 +338,7 @@ const ICONS = {
 
 const elements = {
   authScreen: document.querySelector("#auth-screen"),
+  authLoading: document.querySelector("#auth-loading"),
   maintenanceScreen: document.querySelector("#maintenance-screen"),
   maintenanceMessage: document.querySelector("#maintenance-message"),
   authMessage: document.querySelector("#auth-message"),
@@ -297,6 +404,9 @@ const elements = {
   announcementsList: document.querySelector("#announcement-list"),
   announcementsStatus: document.querySelector("#announcements-status"),
   announcementsEmpty: document.querySelector("#announcements-empty"),
+  adminNotificationsList: document.querySelector("#admin-notifications-list"),
+  adminNotificationsStatus: document.querySelector("#admin-notifications-status"),
+  adminNotificationsEmpty: document.querySelector("#admin-notifications-empty"),
   announcementsBadge: document.querySelector("[data-announcements-badge]"),
   menuUnreadBadge: document.querySelector("[data-menu-unread-badge]"),
   announcementsNavButton: document.querySelector(".announcements-nav-item"),
@@ -320,6 +430,7 @@ const elements = {
   recordingTaskTitle: document.querySelector("#recording-task-title"),
   recordingElapsed: document.querySelector("#recording-elapsed"),
   recordingClock: document.querySelector("#recording-clock"),
+  recordingStatus: document.querySelector("#recording-status"),
   recordingStart: document.querySelector("#recording-start"),
   recordingPause: document.querySelector("#recording-pause"),
   recordingEnd: document.querySelector("#recording-end"),
@@ -359,9 +470,11 @@ const subjectFilters = new Map([
 let state = emptyState();
 let selectingRecordingTask = false;
 let recordingEndTaskId = null;
+let pendingRecordingSeconds = 0;
 let currentUser = null;
 let isGuest = false;
 let guestWarningDismissed = false;
+let authInitializing = true;
 let firebaseAuth = null;
 let firebaseAuthApi = null;
 let firestoreDb = null;
@@ -377,6 +490,11 @@ let readAnnouncementIds = new Set();
 let expandedAnnouncementIds = new Set();
 let announcementsLoading = false;
 let announcementLoadError = "";
+let adminNotifications = [];
+let readAdminNotificationIds = new Set();
+let expandedAdminNotificationIds = new Set();
+let adminNotificationsLoading = false;
+let adminNotificationLoadError = "";
 let announcementsGeneration = 0;
 let saveQueue = Promise.resolve();
 const cloudStudyRecordsByUser = new Map();
@@ -556,8 +674,10 @@ function requestGuestPrivacyConsent() {
   elements.guestLinkPrivacyDialog.returnValue = "cancel";
   return new Promise((resolve) => {
     elements.guestLinkPrivacyDialog.addEventListener("close", () => {
-      resolve(elements.guestLinkPrivacyDialog.returnValue === "accept"
-        && elements.guestLinkPrivacyCheckbox.checked);
+      const accepted = elements.guestLinkPrivacyDialog.returnValue === "accept"
+        && elements.guestLinkPrivacyCheckbox.checked;
+      if (accepted) localStorage.setItem("study-planner-guest-privacy-consent-v1", TERMS_VERSION);
+      resolve(accepted);
     }, { once: true });
     elements.guestLinkPrivacyDialog.showModal();
   });
@@ -565,10 +685,12 @@ function requestGuestPrivacyConsent() {
 
 function setAuthenticatedView(isReady) {
   authenticatedViewReady = isReady;
+  elements.bottomNav.hidden = !isReady;
   elements.adminPageLink.hidden = !currentUser || !currentUserIsAdmin;
   updateAnnouncementUnreadUI();
   const showMaintenance = isReady && currentUser && !currentUserIsAdmin && systemMaintenanceEnabled;
-  elements.authScreen.hidden = isReady || showMaintenance;
+  elements.authScreen.hidden = authInitializing || isReady || showMaintenance;
+  elements.authLoading.hidden = !authInitializing;
   elements.dashboard.hidden = !isReady || showMaintenance;
   elements.maintenanceScreen.hidden = !showMaintenance;
   if (showMaintenance) {
@@ -775,12 +897,14 @@ async function loadUserState(user) {
     if (generation !== authLoadGeneration) return;
     setAuthenticatedView(false);
     setLoader("hidden");
+    authInitializing = false;
     setAuthMessage(`${getAccountLoadErrorMessage(error)} [処理: ${loadStage}]`, true);
     return;
   }
   if (generation !== authLoadGeneration) return;
   setLoader("hidden");
   elements.retryButton.hidden = true;
+  authInitializing = false;
   setAuthenticatedView(true);
   setAuthMessage("同期済み");
   const schedulesMoved = moveDueSchedulesToPools();
@@ -815,6 +939,26 @@ function handleAuthStateChange(user) {
   systemMaintenanceMessage = "";
   currentUserIsAdmin = false;
   if (isGuest) return;
+  try {
+    const guestWasActive = localStorage.getItem(GUEST_ACTIVE_KEY) === "true";
+    const consentVersion = localStorage.getItem(GUEST_CONSENT_VERSION_KEY);
+    if (guestWasActive && consentVersion === TERMS_VERSION) {
+        authInitializing = false;
+      state = readLocalState(GUEST_STORAGE_KEY) || emptyState();
+      isGuest = true;
+      guestWarningDismissed = localStorage.getItem("study-planner-guest-warning-dismissed-v1") === "true";
+      initializeAnnouncements(null);
+      setAuthenticatedView(true);
+      setAuthMessage("ゲスト利用中・このブラウザに保存");
+      const schedulesMoved = moveDueSchedulesToPools();
+      const pastTasksCompleted = completeAchievedPastTasks();
+      if (schedulesMoved || pastTasksCompleted) saveState();
+      else render();
+      return;
+    }
+  } catch (error) {
+    console.error("ゲスト利用状態を復元できませんでした。", error);
+  }
   setLoader("hidden");
   authLoadGeneration += 1;
   currentUser = null;
@@ -825,6 +969,7 @@ function handleAuthStateChange(user) {
   legacyDataPendingMigration = false;
   elements.calendarView.hidden = true;
   elements.announcementsView.hidden = true;
+  authInitializing = false;
   setAuthenticatedView(false);
   setAuthMessage(`Googleアカウントでログインしてください。
 新規登録には利用規約とプライバシーポリシーへの同意が必要です。`);
@@ -832,6 +977,7 @@ function handleAuthStateChange(user) {
 
 async function initializeAuth() {
   if (!isFirebaseConfigured()) {
+    authInitializing = false;
     setAuthMessage("GoogleログインにはFirebaseの設定が必要です。ゲストとしての利用は可能です。", true);
     return;
   }
@@ -858,8 +1004,13 @@ async function initializeAuth() {
       }
       handleAuthStateChange(user);
     });
+    void authApi.getRedirectResult(firebaseAuth).catch((error) => {
+      console.error("リダイレクト認証を完了できませんでした。", error);
+      setAuthMessage(getGoogleSignInErrorMessage(error), true);
+    });
   } catch (error) {
     console.error("Firebaseを初期化できませんでした。", error);
+    authInitializing = false;
     setAuthMessage("Firebaseを初期化できませんでした。設定とネットワークを確認してください。", true);
   }
 }
@@ -972,6 +1123,10 @@ elements.guestSignInButton.addEventListener("click", () => {
     firestoreStateRef = null;
     isGuest = true;
     guestWarningDismissed = false;
+    localStorage.setItem(GUEST_ACTIVE_KEY, "true");
+    localStorage.setItem(GUEST_CONSENT_VERSION_KEY, TERMS_VERSION);
+    localStorage.removeItem("study-planner-guest-warning-dismissed-v1");
+    authInitializing = false;
     initializeAnnouncements(null);
     setAuthenticatedView(true);
     setAuthMessage("ゲスト利用中・このブラウザに保存");
@@ -993,7 +1148,9 @@ async function connectGuestToGoogle(statusElement) {
   elements.connectGoogleButton.disabled = true;
   elements.guestWarningSignInButton.disabled = true;
   try {
-    const hasAcceptedPrivacy = await requestGuestPrivacyConsent();
+    const hasAcceptedPrivacy = localStorage.getItem("study-planner-guest-privacy-consent-v1") === TERMS_VERSION
+      ? true
+      : await requestGuestPrivacyConsent();
     if (!hasAcceptedPrivacy) {
       statusElement.textContent = "プライバシーポリシーへの同意が確認できないため、連携を中止しました。";
       return;
@@ -1004,6 +1161,14 @@ async function connectGuestToGoogle(statusElement) {
     await firebaseAuthApi.signInWithPopup(firebaseAuth, new firebaseAuthApi.GoogleAuthProvider());
   } catch (error) {
     console.error("Googleアカウントとの連携に失敗しました。", error);
+    if (error?.code === "auth/popup-blocked") {
+      try {
+        await firebaseAuthApi.signInWithRedirect(firebaseAuth, new firebaseAuthApi.GoogleAuthProvider());
+        return;
+      } catch (redirectError) {
+        error = redirectError;
+      }
+    }
     statusElement.textContent = `${getGoogleSignInErrorMessage(error)} ゲストデータはこのブラウザに保存されています。`;
   } finally {
     elements.connectGoogleButton.disabled = false;
@@ -1015,7 +1180,22 @@ elements.connectGoogleButton.addEventListener("click", () => connectGuestToGoogl
 elements.guestWarningSignInButton.addEventListener("click", () => connectGuestToGoogle(elements.guestWarningStatus));
 elements.guestWarningDismissButton.addEventListener("click", () => {
   guestWarningDismissed = true;
+  localStorage.setItem("study-planner-guest-warning-dismissed-v1", "true");
   elements.guestWarning.hidden = true;
+});
+
+document.querySelector("[data-end-guest]")?.addEventListener("click", () => {
+  try {
+    localStorage.setItem(GUEST_STORAGE_KEY, JSON.stringify(state));
+    localStorage.removeItem(GUEST_ACTIVE_KEY);
+  } catch (error) {
+    console.error("ゲスト利用状態を終了できませんでした。", error);
+  }
+  isGuest = false;
+  currentUser = null;
+  state = emptyState();
+  setAuthenticatedView(false);
+  setAuthMessage("ゲスト利用を終了しました。再度ログインまたはゲスト利用を選択してください。");
 });
 
 elements.signOutButton.addEventListener("click", async () => {
@@ -1036,9 +1216,12 @@ document.querySelector("[data-delete-account]").addEventListener("click", async 
   const status = document.querySelector("[data-account-delete-status]");
   const user = currentUser;
   if (!user || !firebaseAuthApi || !firestoreApi || accountDeletionInProgress) return;
-  const confirmed = window.confirm(
-    "FirebaseアカウントとFirestore上の計画・学習記録を削除します。この操作は取り消せません。先にJSONバックアップを保存しましたか？",
-  );
+  const confirmed = await showAppConfirm({
+    title: "アカウントとデータを削除",
+    message: "FirebaseアカウントとFirestore上の計画・学習記録を削除します。この操作は取り消せません。先にJSONバックアップを保存しましたか？",
+    confirmLabel: "削除する",
+    dangerous: true,
+  });
   if (!confirmed) return;
 
   accountDeletionInProgress = true;
@@ -1290,6 +1473,7 @@ function renderRecording() {
   elements.recordingStart.textContent = state.studyTimer.elapsedSeconds ? "記録を再開" : "記録開始";
   elements.recordingPause.hidden = !state.studyTimer.startedAt;
   elements.recordingEnd.hidden = !state.studyTimer.hasStarted;
+  elements.recordingStatus.textContent = state.studyTimer.startedAt ? "計測中" : "一時停止中";
   renderRecordingClock();
 }
 
@@ -1420,6 +1604,8 @@ function settingsSubjectRow(subject = "", originalSubject = "") {
 function renderSettingsForm() {
   const form = elements.settingsDialog.querySelector("form");
   form.elements.periodCount.value = state.settings.periodCount;
+  form.elements.weeklyTargetMinutes.value = state.settings.weeklyTargetMinutes || 0;
+  form.elements.monthlyTargetMinutes.value = state.settings.monthlyTargetMinutes || 0;
   elements.settingsSubjects.innerHTML = state.settings.subjects
     .map((subject) => settingsSubjectRow(subject, subject))
     .join("");
@@ -1442,7 +1628,7 @@ function exportBackup() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `study-planner-backup-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
+    link.download = `study-planner-backup-${dateKeyInJst(new Date())}.json`;
     document.body.append(link);
     link.click();
     link.remove();
@@ -1459,7 +1645,19 @@ async function importBackup(file) {
   try {
     const backup = JSON.parse(await file.text());
     const restoredState = restoreBackup(backup, createId);
-    if (!window.confirm("現在の計画と学習記録を、このバックアップの内容で置き換えます。この操作は取り消せません。続行しますか？")) return;
+    const counts = [
+      `${restoredState.events?.length || 0}件のイベント`,
+      `${restoredState.goals?.length || 0}件の長期計画`,
+      `${restoredState.pools?.length || 0}件の週間プール`,
+      `${restoredState.tasks?.length || 0}件のタスク`,
+    ].join("、");
+    const confirmed = await showAppConfirm({
+      title: "バックアップを読み込む",
+      message: `現在の計画と学習記録を置き換えます。対象：${counts}。この操作は取り消せません。続行しますか？`,
+      confirmLabel: "置き換える",
+      dangerous: true,
+    });
+    if (!confirmed) return;
 
     const previousState = state;
     state = restoredState;
@@ -1514,7 +1712,7 @@ function renderSummary() {
     .filter((task) => shouldShowTaskInToday(task, state, today))
     .filter((task) => matchesSubjectFilter("today", getTaskSubject(task)));
   const completed = todaysTasks.filter((task) => isTaskCompletedOnDate(task, today)).length;
-  elements.summary.innerHTML = `<span class="stat-number">${completed}<span style="font-size:13px;color:#9398a0"> / ${todaysTasks.length}</span></span><span class="stat-caption">今日の完了</span>`;
+  elements.summary.innerHTML = `<span class="stat-number">${completed}<span style="font-size:13px;color:#9398a0"> / ${todaysTasks.length}</span></span><span class="stat-caption">今日の完了（週間プール分）</span>`;
 }
 
 function renderTasks() {
@@ -1576,6 +1774,13 @@ function renderTaskCard(task) {
       <div class="progress-track" role="progressbar" aria-label="${escapeHtml(title)}の周回進捗" aria-valuenow="${lapProgress.percent}" aria-valuemin="0" aria-valuemax="100"><div class="progress-fill" style="width:${lapProgress.percent}%"></div></div>
     </div>`
     : "";
+  const minimumMarkup = !task.dailyTodo && Number(task.minimum || 0) > 0
+    ? (() => {
+        const minimum = Number(task.minimum || 0);
+        const remaining = Math.max(0, minimum - recorded);
+        return `<div class="task-minimum-meta">最低 ${minimum} ${escapeHtml(unit)}${completed ? "" : ` ・ あと ${remaining} ${escapeHtml(unit)}で完了`}</div>`;
+      })()
+    : "";
   const surplus = completed && recorded > 0
     ? `<span class="surplus">今日 ${recorded} ${escapeHtml(unit)} 記録済み</span>`
     : "";
@@ -1608,7 +1813,8 @@ function renderTaskCard(task) {
     : "";
   const achieved = task.dailyTodo
     ? true
-    : recorded >= Number(task.minimum || 0);
+    : isTaskMinimumAchieved(task, recorded);
+  const recordedMinimum = recorded >= Number(task.minimum || 0);
   const directCompleteButton = !completed && task.status !== "closed" && achieved
     ? `<button class="task-complete task-complete-direct" type="button" data-mark-task-complete="${escapeHtml(task.id)}">完了</button>`
     : "";
@@ -1618,6 +1824,7 @@ function renderTaskCard(task) {
       <div class="task-main">
         <button class="card-title detail-title" type="button" data-task-details="${escapeHtml(task.id)}" aria-label="${escapeHtml(title)}の詳細を表示">${escapeHtml(title)}</button>
         <p class="task-detail">${date}${escapeHtml(subject)} ・ ${taskState} ・ 累計 ${task.actual || 0} ${escapeHtml(unit)} ・ 勉強 ${formatDuration(isToday ? getTaskStudySecondsOnDate(task, today) : getTaskStudySeconds(task))}</p>
+        ${minimumMarkup}
         ${lapProgressMarkup}
       </div>
       ${(surplus || shortfall) ? `<div class="task-remainder">${surplus}${shortfall}</div>` : ""}
@@ -1688,8 +1895,7 @@ function scheduleEventRefresh() {
 }
 
 function getSchedulePoolStart(dueDate) {
-  const weekday = getWeekday(dueDate);
-  return shiftDate(getWeekStart(dueDate), weekday <= 2 ? -7 : 0);
+  return getWeekStart(dueDate);
 }
 
 function findSchedulePool(schedule) {
@@ -1755,7 +1961,7 @@ function createSchedulePool(schedule) {
 function moveDueSchedulesToPools() {
   let changed = false;
   getScheduledQuizzes().forEach((schedule) => {
-    if (today < getSchedulePoolStart(schedule.date) || findSchedulePool(schedule)) return;
+    if (findSchedulePool(schedule)) return;
     if (isScheduleComplete(schedule)) return;
     changed = createSchedulePool(schedule) || changed;
   });
@@ -2322,6 +2528,54 @@ function showError(form, message) {
   element.classList.toggle("visible", Boolean(message));
 }
 
+function showToast(message, actionLabel = "", action = null) {
+  let toast = document.querySelector("#app-toast");
+  if (!toast) {
+    toast = document.createElement("div");
+    toast.id = "app-toast";
+    toast.className = "app-toast";
+    toast.setAttribute("role", "status");
+    toast.setAttribute("aria-live", "polite");
+    document.body.append(toast);
+  }
+  toast.innerHTML = `<span></span>${actionLabel ? '<button type="button" class="toast-action"></button>' : ""}`;
+  toast.querySelector("span").textContent = message;
+  const actionButton = toast.querySelector(".toast-action");
+  if (actionButton && action) {
+    actionButton.textContent = actionLabel;
+    actionButton.onclick = () => {
+      action();
+      toast.classList.remove("visible");
+    };
+  }
+  toast.classList.add("visible");
+  window.clearTimeout(toast.hideTimer);
+  toast.hideTimer = window.setTimeout(() => toast.classList.remove("visible"), action ? 7000 : 4000);
+}
+
+function showAppConfirm({ title = "操作の確認", message, confirmLabel = "実行", cancelLabel = "キャンセル", dangerous = false }) {
+  return new Promise((resolve) => {
+    const dialog = document.createElement("dialog");
+    dialog.className = "modal app-confirm";
+    dialog.innerHTML = `
+      <div class="modal-heading"><h2>${escapeHtml(title)}</h2></div>
+      <p class="modal-description">${escapeHtml(message)}</p>
+      <div class="modal-actions">
+        <button type="button" class="button button-quiet" data-confirm-cancel>${escapeHtml(cancelLabel)}</button>
+        <button type="button" class="button ${dangerous ? "button-danger" : "button-primary"}" data-confirm-ok>${escapeHtml(confirmLabel)}</button>
+      </div>`;
+    document.body.append(dialog);
+    dialog.querySelector("[data-confirm-cancel]").addEventListener("click", () => dialog.close("cancel"));
+    dialog.querySelector("[data-confirm-ok]").addEventListener("click", () => dialog.close("confirm"));
+    dialog.addEventListener("close", () => {
+      const confirmed = dialog.returnValue === "confirm";
+      dialog.remove();
+      resolve(confirmed);
+    }, { once: true });
+    dialog.showModal();
+  });
+}
+
 function saveStateAndClose(dialog, form) {
   if (!saveState({ deferRender: true })) {
     showError(form, "ログイン状態を確認できません。再読み込みしてから、もう一度お試しください。");
@@ -2341,26 +2595,42 @@ function deleteEvent(eventId) {
   if (!event) return;
   const goalIds = new Set(state.goals.filter((goal) => goal.eventId === eventId).map((goal) => goal.id));
   const poolIds = new Set(state.pools.filter((pool) => pool.eventId === eventId || goalIds.has(pool.goalId)).map((pool) => pool.id));
-  if (!window.confirm(`「${event.title}」と、その長期計画・週間プール・関連する今日のToDoを削除し、提出物との関連付けを解除します。この操作は取り消せません。`)) return;
-  state.events = state.events.filter((item) => item.id !== eventId);
-  state.goals = state.goals.filter((goal) => !goalIds.has(goal.id));
-  state.quizzes.forEach((quiz) => {
-    if (quiz.eventId === eventId) quiz.eventId = "";
+  void showAppConfirm({
+    title: "イベントを削除",
+    message: `「${event.title}」と、その長期計画・週間プール・関連する今日のToDoを削除しますか？提出物との関連付けは解除されます。`,
+    confirmLabel: "削除",
+    dangerous: true,
+  }).then((confirmed) => {
+    if (!confirmed) return;
+    state.events = state.events.filter((item) => item.id !== eventId);
+    state.goals = state.goals.filter((goal) => !goalIds.has(goal.id));
+    state.quizzes.forEach((quiz) => {
+      if (quiz.eventId === eventId) quiz.eventId = "";
+    });
+    state.pools = state.pools.filter((pool) => !poolIds.has(pool.id));
+    state.tasks = state.tasks.filter((task) => !poolIds.has(task.poolId) && !goalIds.has(task.sourceGoalId));
+    saveState();
+    showToast("イベントを削除しました。");
   });
-  state.pools = state.pools.filter((pool) => !poolIds.has(pool.id));
-  state.tasks = state.tasks.filter((task) => !poolIds.has(task.poolId) && !goalIds.has(task.sourceGoalId));
-  saveState();
 }
 
 function deleteGoal(goalId) {
   const goal = state.goals.find((item) => item.id === goalId);
   if (!goal) return;
   const poolIds = new Set(state.pools.filter((pool) => pool.goalId === goalId).map((pool) => pool.id));
-  if (!window.confirm(`「${goal.title}」と、その週間プール・関連する今日のToDoを削除します。この操作は取り消せません。`)) return;
-  state.goals = state.goals.filter((item) => item.id !== goalId);
-  state.pools = state.pools.filter((pool) => !poolIds.has(pool.id));
-  state.tasks = state.tasks.filter((task) => task.sourceGoalId !== goalId && !poolIds.has(task.poolId));
-  saveState();
+  void showAppConfirm({
+    title: "長期計画を削除",
+    message: `「${goal.title}」と、その週間プール・関連する今日のToDoを削除しますか？`,
+    confirmLabel: "削除",
+    dangerous: true,
+  }).then((confirmed) => {
+    if (!confirmed) return;
+    state.goals = state.goals.filter((item) => item.id !== goalId);
+    state.pools = state.pools.filter((pool) => !poolIds.has(pool.id));
+    state.tasks = state.tasks.filter((task) => task.sourceGoalId !== goalId && !poolIds.has(task.poolId));
+    saveState();
+    showToast("長期計画を削除しました。");
+  });
 }
 
 function deleteStudyRecord(taskId, date) {
@@ -2372,50 +2642,69 @@ function deleteStudyRecord(taskId, date) {
   if (!tasks.length) return;
   if (tasks.some((task) => (task.dailyTodo || task.date === date)
     && state.studyTimer?.taskId === task.id && state.studyTimer.startedAt)) {
-    window.alert("計測中の記録は削除できません。先に計測を終了してください。");
+    showToast("計測中の記録は削除できません。先に計測を終了してください。");
     return;
   }
   const title = state.pools.find((pool) => pool.id === selectedTask.poolId)?.title || selectedTask.title;
-  if (!window.confirm(`「${title}」の${formatDate(date, { year: "numeric", month: "long", day: "numeric" })}の勉強記録を削除します。この日の勉強時間と実施量が削除され、週間プール・長期目標の進捗も戻ります。この操作は取り消せません。`)) return;
-
-  const affectedPoolIds = new Set();
-  tasks.forEach((task) => {
-    const logs = task.studyLogs || [];
-    const loggedAmount = logs
-      .filter((log) => log.date === date)
-      .reduce((total, log) => total + log.amount, 0);
-    const legacyAmount = task.date === date
-      ? Math.max(0, Number(task.actual || 0) - logs.reduce((total, log) => total + log.amount, 0))
-      : 0;
-    const amountToRemove = loggedAmount + legacyAmount;
-    task.studyLogs = logs.filter((log) => log.date !== date);
-    if (task.dailyTodo) {
-      task.dailyTodoCompletedDates = (task.dailyTodoCompletedDates || []).filter((completedDate) => completedDate !== date);
-    }
-    if (task.date === date) task.studySeconds = 0;
-    if (amountToRemove > 0) {
-      task.actual = Math.max(0, Number(task.actual || 0) - amountToRemove);
-      const pool = getTaskPool(task);
-      if (pool) affectedPoolIds.add(pool.id);
-    }
-    if (state.studyTimer?.taskId === task.id && !state.studyTimer.startedAt) {
-      state.studyTimer.elapsedSeconds = 0;
-      state.studyTimer.hasStarted = false;
-    }
+  void showAppConfirm({
+    title: "勉強記録を削除",
+    message: `「${title}」の${formatDate(date, { year: "numeric", month: "long", day: "numeric" })}の勉強記録を削除しますか？勉強時間と実施量が削除され、進捗も戻ります。`,
+    confirmLabel: "削除",
+    dangerous: true,
+  }).then((confirmed) => {
+    if (!confirmed) return;
+    const affectedPoolIds = new Set();
+    tasks.forEach((task) => {
+      const logs = task.studyLogs || [];
+      const loggedAmount = logs
+        .filter((log) => log.date === date)
+        .reduce((total, log) => total + log.amount, 0);
+      const legacyAmount = task.date === date
+        ? Math.max(0, Number(task.actual || 0) - logs.reduce((total, log) => total + log.amount, 0))
+        : 0;
+      const amountToRemove = loggedAmount + legacyAmount;
+      task.studyLogs = logs.filter((log) => log.date !== date);
+      if (task.dailyTodo) {
+        task.dailyTodoCompletedDates = (task.dailyTodoCompletedDates || []).filter((completedDate) => completedDate !== date);
+      }
+      if (task.date === date) task.studySeconds = 0;
+      if (amountToRemove > 0) {
+        task.actual = Math.max(0, Number(task.actual || 0) - amountToRemove);
+        if (!task.dailyTodo) {
+          const todayAmount = getTaskStudyRecordOnDate(task, today).amount;
+          task.completed = isTaskMinimumAchieved(task, todayAmount);
+        }
+        const pool = getTaskPool(task);
+        if (pool) affectedPoolIds.add(pool.id);
+      }
+      if (state.studyTimer?.taskId === task.id && !state.studyTimer.startedAt) {
+        state.studyTimer.elapsedSeconds = 0;
+        state.studyTimer.hasStarted = false;
+      }
+    });
+    affectedPoolIds.forEach(syncTaskProgress);
+    saveState();
+    showToast("勉強記録を削除しました。");
   });
-  affectedPoolIds.forEach(syncTaskProgress);
-  saveState();
 }
 
 function deleteQuiz(quizId) {
   const quiz = state.quizzes.find((item) => item.id === quizId);
   if (!quiz) return;
-  if (!window.confirm(`「${quiz.title || "小テスト・提出物"}」と、そこから作成した週間プール・今日のToDoを削除します。この操作は取り消せません。`)) return;
-  const poolIds = new Set(state.pools.filter((pool) => pool.sourceQuizId === quizId).map((pool) => pool.id));
-  state.quizzes = state.quizzes.filter((item) => item.id !== quizId);
-  state.pools = state.pools.filter((pool) => !poolIds.has(pool.id));
-  state.tasks = state.tasks.filter((task) => task.quizId !== quizId && !poolIds.has(task.poolId));
-  saveState();
+  void showAppConfirm({
+    title: "予定を削除",
+    message: `「${quiz.title || "小テスト・提出物"}」と、そこから作成した週間プール・今日のToDoを削除しますか？`,
+    confirmLabel: "削除",
+    dangerous: true,
+  }).then((confirmed) => {
+    if (!confirmed) return;
+    const poolIds = new Set(state.pools.filter((pool) => pool.sourceQuizId === quizId).map((pool) => pool.id));
+    state.quizzes = state.quizzes.filter((item) => item.id !== quizId);
+    state.pools = state.pools.filter((pool) => !poolIds.has(pool.id));
+    state.tasks = state.tasks.filter((task) => task.quizId !== quizId && !poolIds.has(task.poolId));
+    saveState();
+    showToast("予定を削除しました。");
+  });
 }
 
 document.addEventListener("change", (event) => {
@@ -2473,6 +2762,9 @@ function openDialog(dialog) {
     document.querySelector("#task-record-inputs").hidden = false;
     document.querySelector("#task-record-actions").hidden = false;
     document.querySelector("#task-record-minutes-field").hidden = false;
+    document.querySelector("#task-record-actions").innerHTML =
+      `<button class="button button-quiet" type="button" data-close-dialog>キャンセル</button>` +
+      `<button class="button button-primary" type="submit">実績を記録</button>`;
   }
   if (dialog === elements.studyLogDialog) {
     const taskSelect = form.elements.taskId;
@@ -2503,6 +2795,7 @@ function openDialog(dialog) {
     form.elements.end.value = shiftDate(start, 6);
   }
   if (dialog === elements.eventDialog) {
+    if (!form.dataset.editId) form.elements.type.value = "";
     form.elements.start.value = today;
     form.elements.end.value = today;
   }
@@ -2585,6 +2878,17 @@ document.addEventListener("click", (event) => {
     openAnnouncementsView();
     return;
   }
+  const adminNotificationToggle = event.target.closest("[data-toggle-admin-notification]");
+  if (adminNotificationToggle) {
+    const notificationId = adminNotificationToggle.dataset.toggleAdminNotification;
+    if (expandedAdminNotificationIds.has(notificationId)) expandedAdminNotificationIds.delete(notificationId);
+    else {
+      expandedAdminNotificationIds.add(notificationId);
+      void markAdminNotificationRead(notificationId);
+    }
+    renderAnnouncements();
+    return;
+  }
   const announcementToggle = event.target.closest("[data-toggle-announcement]");
   if (announcementToggle) {
     const announcementId = announcementToggle.dataset.toggleAnnouncement;
@@ -2612,6 +2916,18 @@ document.addEventListener("click", (event) => {
   }
   if (event.target.closest("[data-import-backup]")) {
     document.querySelector("[data-backup-file]").click();
+    return;
+  }
+  if (event.target.closest("[data-record-stats]")) {
+    elements.recordingView.hidden = true;
+    elements.dashboard.hidden = true;
+    elements.calendarView.hidden = false;
+    renderCalendar();
+    window.setTimeout(() => document.querySelector(".calendar-study-archive")?.scrollIntoView({ behavior: "smooth" }), 0);
+    return;
+  }
+  if (event.target.closest("[data-calendar-stats]")) {
+    document.querySelector(".calendar-study-archive")?.scrollIntoView({ behavior: "smooth" });
     return;
   }
   if (event.target.closest("[data-record-home]")) {
@@ -2648,8 +2964,8 @@ document.addEventListener("click", (event) => {
     const task = getRecordingTask();
     const timer = state.studyTimer;
     if (!task || !timer?.hasStarted) return;
-    addRunningTimeToTask(timer);
-    const elapsedSeconds = timer.elapsedSeconds;
+    const elapsedSeconds = getRecordingElapsedSeconds();
+    pendingRecordingSeconds = elapsedSeconds;
     state.studyTimer = null;
     recordingEndTaskId = task.id;
     selectingRecordingTask = false;
@@ -2668,8 +2984,11 @@ document.addEventListener("click", (event) => {
     document.querySelector("#task-record-minutes-field").hidden = true;
     const pool = state.pools.find((item) => item.id === task.poolId);
     const title = pool?.title || task.title;
-    document.querySelector("#complete-task-title").textContent = `${title} — 計測 ${formatDuration(elapsedSeconds)} ・ 実施量を記録`;
+    document.querySelector("#complete-task-title").textContent = `${title} — 計測 ${formatDuration(elapsedSeconds)}。保存すると実施量と計測時間が記録され、破棄すると計測時間のみ削除されます。`;
     elements.completeDialog.querySelector(".modal-heading h2").textContent = "勉強記録を終了";
+    document.querySelector("#task-record-actions").innerHTML =
+      `<button class="button button-quiet" type="button" data-close-dialog>キャンセル（計測時間を破棄）</button>` +
+      `<button class="button button-primary" type="submit">計測時間と実施量を保存</button>`;
     return;
   }
   const recordingDetailsButton = event.target.closest("[data-recording-task-details]");
@@ -3102,9 +3421,22 @@ document.addEventListener("click", (event) => {
   if (deleteDailyTaskButton) {
     const task = state.tasks.find((item) => item.id === deleteDailyTaskButton.dataset.deleteDailyTask);
     if (!task?.dailyTodo) return;
-    if (!window.confirm(`「${task.title}」を日々のToDoから削除します。この操作は取り消せません。`)) return;
-    state.tasks = state.tasks.filter((item) => item.id !== task.id);
-    saveState();
+    void showAppConfirm({
+      title: "タスクを削除",
+      message: `「${task.title}」を日々のToDoから削除しますか？`,
+      confirmLabel: "削除",
+      dangerous: true,
+    }).then((confirmed) => {
+      if (!confirmed) return;
+      const removed = structuredClone(task);
+      state.tasks = state.tasks.filter((item) => item.id !== task.id);
+      saveState();
+      showToast("タスクを削除しました。", "元に戻す", () => {
+        if (!state.tasks.some((item) => item.id === removed.id)) state.tasks.push(removed);
+        saveState();
+        showToast("タスクを復元しました。");
+      });
+    });
     return;
   }
   const carryOverdueTaskButton = event.target.closest("[data-carry-overdue-task]");
@@ -3156,7 +3488,7 @@ document.addEventListener("click", (event) => {
       return;
     }
     if (!task.dailyTodo) {
-      const recordedToday = task.actual || 0;
+      const recordedToday = getTaskStudyRecordOnDate(task, today).amount;
       if (recordedToday < Number(task.minimum || 0)) return;
     }
     task.completed = true;
@@ -3265,8 +3597,12 @@ document.querySelector("#settings-form").addEventListener("submit", (event) => {
   const rows = [...elements.settingsSubjects.querySelectorAll(".settings-subject-row")];
   const subjects = rows.map((row) => row.querySelector('[name="subject"]').value.trim());
   const periodCount = Number(form.elements.periodCount.value);
+  const weeklyTargetMinutes = Number(form.elements.weeklyTargetMinutes.value);
+  const monthlyTargetMinutes = Number(form.elements.monthlyTargetMinutes.value);
   const uniqueSubjects = new Set(subjects.map((subject) => subject.toLocaleLowerCase()));
   if (!Number.isSafeInteger(periodCount) || periodCount < 1 || periodCount > MAX_PERIOD_COUNT
+    || !Number.isSafeInteger(weeklyTargetMinutes) || weeklyTargetMinutes < 0
+    || !Number.isSafeInteger(monthlyTargetMinutes) || monthlyTargetMinutes < 0
     || subjects.length < 1 || subjects.length > MAX_SUBJECTS
     || subjects.some((subject) => !subject || subject.length > MAX_SUBJECT_LENGTH)
     || uniqueSubjects.size !== subjects.length) {
@@ -3282,7 +3618,7 @@ document.querySelector("#settings-form").addEventListener("submit", (event) => {
     .map((row) => [row.dataset.originalSubject, row.querySelector('[name="subject"]').value.trim()]));
   const previousSettings = state.settings;
   const previousRecordSubjects = subjectRecords.map((record) => record.subject);
-  state.settings = { subjects, periodCount };
+  state.settings = { subjects, periodCount, weeklyTargetMinutes, monthlyTargetMinutes };
   subjectRecords.forEach((record) => {
     if (renamedSubjects.has(record.subject)) record.subject = renamedSubjects.get(record.subject);
   });
@@ -3380,6 +3716,11 @@ poolForm.elements.start.addEventListener("input", () => {
   if (start.value) end.value = shiftDate(start.value, 6);
 });
 
+document.querySelector("[data-create-goal-from-pool]")?.addEventListener("click", () => {
+  elements.poolDialog.close();
+  openDialog(elements.goalDialog);
+});
+
 eventForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const form = event.currentTarget;
@@ -3388,7 +3729,13 @@ eventForm.addEventListener("submit", (event) => {
   const title = String(data.get("title")).trim();
   const start = String(data.get("start"));
   const end = String(data.get("end"));
+  const type = String(data.get("type"));
   const existingEvent = state.events.find((item) => item.id === form.dataset.editId);
+  if (!type) {
+    showError(form, "種類を選択してください。");
+    form.elements.type.focus();
+    return;
+  }
   if (!title || start > end) {
     showError(form, "イベント名と期間を正しく入力してください。");
     return;
@@ -3591,10 +3938,10 @@ document.querySelector("#complete-form").addEventListener("submit", (event) => {
   const actual = Number(form.elements.actual.value);
   const hours = Number(form.elements.hours.value);
   const minutes = Number(form.elements.minutes.value);
-  const studySeconds = getDurationSeconds(hours, minutes);
+  const studySeconds = endingStudy ? pendingRecordingSeconds : getDurationSeconds(hours, minutes);
   const endingStudy = task && recordingEndTaskId === task.id;
   const completedToday = task && isTaskCompletedOnDate(task, today);
-  if (!task || (completedToday && !endingStudy) || !Number.isSafeInteger(actual) || actual < 0
+  if (!task || !Number.isSafeInteger(actual) || actual < 0
     || studySeconds === null) {
     showError(form, "実績量は0以上の整数、勉強時間は0以上の時間と0〜59分で入力してください。");
     return;
@@ -3605,6 +3952,10 @@ document.querySelector("#complete-form").addEventListener("submit", (event) => {
     if (task.dailyTodo && actual > 0) {
       task.studyLogs ||= [];
       task.studyLogs.push({ date: today, seconds: 0, amount: actual });
+    }
+    if (!task.dailyTodo) {
+      const todayAmount = getTaskStudyRecordOnDate(task, today).amount;
+      task.completed = isTaskMinimumAchieved(task, todayAmount);
     }
     if (studySeconds > 0 && endingStudy) addTaskStudyTime(task, studySeconds);
     recordingEndTaskId = null;
@@ -3642,6 +3993,10 @@ document.querySelector("#study-log-form").addEventListener("submit", (event) => 
   task.studyLogs ||= [];
   task.studyLogs.push({ date: selectedCalendarDate, seconds, amount });
   if (amount > 0) addTaskActual(task, amount);
+  if (!task.dailyTodo) {
+    const todayAmount = getTaskStudyRecordOnDate(task, today).amount;
+    task.completed = isTaskMinimumAchieved(task, todayAmount);
+  }
   saveStateAndClose(elements.studyLogDialog, form);
 });
 
@@ -3687,7 +4042,7 @@ function syncTaskProgress(poolId) {
 
 function commitTaskRecord(taskId, amount, complete) {
   const task = state.tasks.find((item) => item.id === taskId);
-  if (!task || isTaskCompletedOnDate(task, today) || task.status === "closed") return;
+  if (!task || task.status === "closed") return;
   addTaskActual(task, amount);
   if (task.dailyTodo) {
     if (amount > 0) {
@@ -3695,7 +4050,8 @@ function commitTaskRecord(taskId, amount, complete) {
       task.studyLogs.push({ date: today, seconds: 0, amount });
     }
   } else {
-    task.completed = complete;
+    const todayAmount = getTaskStudyRecordOnDate(task, today).amount;
+    task.completed = complete && isTaskMinimumAchieved(task, todayAmount);
   }
 }
 
@@ -3714,6 +4070,7 @@ function completeAchievedPastTasks() {
 
 elements.completeDialog.addEventListener("close", () => {
   recordingEndTaskId = null;
+  pendingRecordingSeconds = 0;
 });
 
 function openCarryOverdueDialog(taskIds, { includeClosed = false } = {}) {
@@ -3897,8 +4254,17 @@ function openTaskDetails(task) {
     { label: "科目", value: pool?.subject || task.subject || "" },
     { label: "取り組む日", value: formatDetailDate(task.date) },
     { label: "状態", value: status },
-    { label: "実績量", value: `${recorded} ${unit}`.trim() },
+    { label: "今日の実施量", value: `${getTaskStudyRecordOnDate(task, today).amount} ${unit}`.trim() },
+    { label: "累計実施量", value: `${recorded} ${unit}`.trim() },
   ];
+  if (!task.dailyTodo && Number(task.minimum || 0) > 0) {
+    const todayAmount = getTaskStudyRecordOnDate(task, today).amount;
+    const remaining = Math.max(0, Number(task.minimum) - todayAmount);
+    details.push(
+      { label: "最低量", value: `${task.minimum} ${unit}`.trim() },
+      { label: "完了まで", value: remaining > 0 ? `${remaining} ${unit}` : "達成済み" },
+    );
+  }
   const scope = task.scope || pool?.scope;
   const scopeUnit = task.scopeUnit || pool?.scopeUnit;
   if (scope) details.push({ label: "範囲", value: `${scope}${scopeUnit ? `（${scopeUnit}）` : ""}` });
@@ -4068,11 +4434,17 @@ function returnPoolToSource(poolId) {
   if (!pool || pool.status !== "active" || !returnDestination) return;
   const poolTasks = state.tasks.filter((task) => task.poolId === pool.id);
   if (Number(pool.completed || 0) > 0 || poolTasks.some(hasTaskProgress)) return;
-  if (!window.confirm(`「${pool.title}」を週間プールから${returnDestination}へ戻します。関連する実績のないToDoも削除されます。よろしいですか？`)) return;
-  if (poolTasks.some((task) => task.id === state.studyTimer?.taskId)) state.studyTimer = null;
-  state.tasks = state.tasks.filter((task) => task.poolId !== pool.id);
-  state.pools = state.pools.filter((item) => item.id !== pool.id);
-  saveState();
+  void showAppConfirm({
+    title: "週間プールを戻す",
+    message: `「${pool.title}」を週間プールから${returnDestination}へ戻します。関連する実績のないToDoも削除します。`,
+    confirmLabel: "戻す",
+  }).then((confirmed) => {
+    if (!confirmed) return;
+    if (poolTasks.some((task) => task.id === state.studyTimer?.taskId)) state.studyTimer = null;
+    state.tasks = state.tasks.filter((task) => task.poolId !== pool.id);
+    state.pools = state.pools.filter((item) => item.id !== pool.id);
+    saveState();
+  });
 }
 
 document.querySelectorAll("dialog").forEach((dialog) => {
@@ -4331,7 +4703,10 @@ recordEditDialog.querySelector("form").addEventListener("submit", (event) => {
     if (task.date === date) task.studySeconds = 0;
     if (amount !== item.amount) {
       task.actual = Math.max(0, Number(task.actual || 0) - item.amount + amount);
-      if (amount < item.amount) task.completed = false;
+      if (!task.dailyTodo) {
+        const todayAmount = getTaskStudyRecordOnDate(task, today).amount;
+        task.completed = isTaskMinimumAchieved(task, todayAmount);
+      }
       const pool = getTaskPool(task);
       if (pool) affectedPoolIds.add(pool.id);
     }
@@ -4556,6 +4931,8 @@ function getSettingsSnapshot() {
   const form = elements.settingsDialog.querySelector("form");
   return JSON.stringify({
     periodCount: form.elements.periodCount.value,
+    weeklyTargetMinutes: form.elements.weeklyTargetMinutes.value,
+    monthlyTargetMinutes: form.elements.monthlyTargetMinutes.value,
     subjects: [...elements.settingsSubjects.querySelectorAll(".settings-subject-row")]
       .map((row) => [row.dataset.originalSubject, row.querySelector('[name="subject"]').value]),
   });

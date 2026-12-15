@@ -26,7 +26,7 @@
       </div>
     </header>
 
-    <main class="page-shell auth-screen" id="auth-screen">
+    <main class="page-shell auth-screen" id="auth-screen" hidden>
       <section class="panel auth-panel" aria-labelledby="auth-heading">
         <h1 id="auth-heading">ログイン / 新規登録</h1>
         <p class="auth-message" id="auth-message" role="status" aria-live="polite">認証状態を確認しています。</p>
@@ -43,6 +43,14 @@
         <button class="button button-secondary auth-sign-in" type="button" data-guest-sign-in disabled hidden>ゲストとして利用</button>
         <p class="form-hint auth-guest-hint" data-guest-sign-in-hint hidden>ゲストデータはこのブラウザにのみ保存されます。</p>
         <button class="button button-quiet auth-sign-in" type="button" data-auth-retry hidden>データを再読み込み</button>
+      </section>
+    </main>
+
+    <main class="page-shell auth-loading" id="auth-loading" aria-live="polite">
+      <section class="panel auth-panel" aria-label="認証状態を確認中">
+        <p class="eyebrow">STUDY PLANNER</p>
+        <h1>データを確認しています</h1>
+        <p class="auth-message">認証状態を確認中です。</p>
       </section>
     </main>
 
@@ -276,6 +284,14 @@
         <div class="announcement-list" id="announcement-list"></div>
         <p class="muted-empty" id="announcements-empty" hidden>現在公開中のお知らせはありません。</p>
       </section>
+      <section class="announcements-panel personal-notifications-panel" aria-labelledby="personal-notifications-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">PERSONAL</p><h2 id="personal-notifications-title">あなたへの通知</h2></div>
+        </div>
+        <p class="form-hint" id="admin-notifications-status" role="status" aria-live="polite"></p>
+        <div class="announcement-list" id="admin-notifications-list"></div>
+        <p class="muted-empty" id="admin-notifications-empty" hidden>個別通知はありません。</p>
+      </section>
     </main>
 
     <main id="recording-view" class="recording-view" hidden>
@@ -286,12 +302,13 @@
           <p class="recording-select-hint">タスクを選ぶと、記録画面に移ります。</p>
           <div id="recording-task-list" class="recording-task-list"></div>
           <p id="recording-task-empty" class="recording-empty" hidden>今日のタスクはありません。ホームでタスクを追加してください。</p>
+          <button class="button button-quiet recording-back" type="button" data-record-stats>統計を見る</button>
           <button class="button button-quiet recording-back" type="button" data-record-home>ホームへ戻る</button>
         </div>
       </section>
       <section id="recording-session" class="recording-session" aria-label="勉強時間の記録" hidden>
         <div class="recording-content">
-          <p class="eyebrow">NOW STUDYING</p>
+          <p class="eyebrow" id="recording-status">計測中</p>
           <h1 id="recording-task-title" class="recording-task-title"></h1>
           <output id="recording-elapsed" class="recording-elapsed" aria-label="計測中の時間">00:00:00</output>
           <time id="recording-clock" class="recording-clock"></time>
@@ -312,7 +329,10 @@
             <p class="eyebrow">SCHEDULE</p>
             <h1 id="calendar-title">カレンダー</h1>
           </div>
-          <button class="button button-secondary button-small" type="button" data-calendar-home>ホームへ戻る</button>
+          <div style="display:flex;gap:8px">
+            <button class="button button-quiet button-small" type="button" data-calendar-stats>統計を見る</button>
+            <button class="button button-secondary button-small" type="button" data-calendar-home>ホームへ戻る</button>
+          </div>
         </div>
         <div class="subject-filter calendar-subject-filter" data-subject-filter="calendar"></div>
         <div class="calendar-layout">
@@ -354,7 +374,7 @@
           </section>
         </div>
         <section class="calendar-study-archive" aria-labelledby="calendar-archive-title">
-          <h2 id="calendar-archive-title">アーカイブ</h2>
+          <h2 id="calendar-archive-title">アーカイブ・統計</h2>
           <div class="calendar-archive-layout">
             <section class="calendar-archive-total" aria-labelledby="calendar-archive-total-title">
               <h3 id="calendar-archive-total-title">合計学習時間</h3>
@@ -378,8 +398,13 @@
         </div>
         <form id="settings-form" class="settings-form">
           <label>1日の校時数
-            <input name="periodCount" type="number" min="1" max="20" step="1" required />
+            <input name="periodCount" type="number" min="1" max="12" step="1" required />
           </label>
+          <p class="form-hint">小テストを登録するときに選択できる校時の数です。</p>
+          <div class="form-row">
+            <label>週間の勉強目標（分）<input name="weeklyTargetMinutes" type="number" min="0" step="5" value="0" /></label>
+            <label>月間の勉強目標（分）<input name="monthlyTargetMinutes" type="number" min="0" step="5" value="0" /></label>
+          </div>
           <div class="settings-subjects">
             <div>
               <p class="settings-label">科目</p>
@@ -396,6 +421,7 @@
           <div data-guest-connect>
             <p class="form-hint">現在はゲストとして利用中です。Googleアカウントと連携すると、計画と学習記録をクラウドに保存して他の端末でも利用できます。</p>
             <button class="button button-secondary" type="button" data-connect-google>Googleアカウントと連携</button>
+            <button class="button button-quiet" type="button" data-end-guest>ゲスト利用を終了</button>
             <p class="form-hint" data-connect-google-status role="status" aria-live="polite"></p>
           </div>
           <p class="form-hint" data-google-connected hidden>Googleアカウントと連携済みです。データはクラウドに同期されます。</p>
@@ -434,9 +460,10 @@
           <div><p class="eyebrow">EVENT</p><h2>イベントを追加</h2></div>
           <button class="icon-button" type="button" data-close-dialog aria-label="閉じる">×</button>
         </div>
-        <label>イベント名<input name="title" placeholder="例：2学期期末試験" maxlength="80" required /></label>
-        <label>イベントの種類
+        <label>イベント名 <span aria-hidden="true">*</span><input name="title" placeholder="例：2学期期末試験" maxlength="80" required /></label>
+        <label>イベントの種類 <span aria-hidden="true">*</span>
           <select name="type" required>
+            <option value="" selected disabled>選択してください</option>
             <option value="holiday">長期休暇</option>
             <option value="regular_exam">定期試験</option>
             <option value="mock_exam">模擬試験</option>
@@ -552,6 +579,7 @@
         </div>
         <label>メモ <span class="optional">(任意)</span><textarea name="memo" maxlength="2000" rows="3" placeholder="この週間プールについてのメモ"></textarea></label>
         <p class="form-hint">日ごとの予定は作らず、期間内に進める量だけを決めます。</p>
+        <button class="button button-quiet button-small" type="button" data-create-goal-from-pool>長期計画を作成する</button>
         <p class="form-error" aria-live="polite"></p>
         <div class="modal-actions"><button class="button button-quiet" type="button" data-close-dialog>キャンセル</button><button class="button button-primary" type="submit">プールを保存</button></div>
       </form>
@@ -582,7 +610,7 @@
           </div>
         </div>
         <label>メモ <span class="optional">(任意)</span><textarea name="memo" maxlength="2000" rows="3" placeholder="このタスクについてのメモ"></textarea></label>
-        <p class="form-hint">全体量と実績量を記録し、登録時に最低量は設定しません。</p>
+        <p class="form-hint">今日のToDoを登録するときに、今日やる最低量を設定します。</p>
         <p class="form-error" aria-live="polite"></p>
         <div class="modal-actions"><button class="button button-quiet" type="button" data-close-dialog>キャンセル</button><button class="button button-primary" type="submit">ToDoに追加</button></div>
       </form>

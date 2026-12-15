@@ -6,12 +6,14 @@ const FIREBASE_VERSION = "11.10.0";
 const statusElement = document.querySelector("#admin-status");
 const realtimeIndicator = document.querySelector("#admin-realtime-indicator");
 let authApi;
+let adminAuth;
 let firestoreApi;
 let database;
 let announcementDocuments = new Map();
 let templateDocuments = new Map();
 let userDirectoryDocuments = new Map();
 let adminInitialized = false;
+let activeDetailUser = null;
 
 function setStatus(message, isError = false) {
   statusElement.textContent = message;
@@ -121,6 +123,7 @@ function renderUsers(snapshot) {
       const cell = row.insertCell();
       cell.textContent = String(value);
     }
+    row.cells[1].className = "admin-user-email";
     const uidCell = row.insertCell();
     uidCell.className = "admin-user-uid-column";
     uidCell.hidden = !showUid;
@@ -276,8 +279,10 @@ async function showUserDetails(uid) {
     setStatus("利用者情報が見つかりません。", true);
     return;
   }
+  activeDetailUser = user;
   document.querySelector("#admin-user-detail-heading").textContent =
     `${user.displayName || user.email || uid} の利用状況`;
+  document.querySelector("#admin-user-email-open").disabled = !user.email;
   status.textContent = "詳細な利用状況を読み込んでいます。";
   content.hidden = true;
   if (!dialog.open) dialog.showModal();
@@ -353,8 +358,8 @@ async function initializeAdmin() {
     firestoreApi = firestoreModule;
     database = firestoreApi.initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
 
-    const auth = authApi.getAuth(app);
-    authApi.onAuthStateChanged(auth, async (user) => {
+    adminAuth = authApi.getAuth(app);
+    authApi.onAuthStateChanged(adminAuth, async (user) => {
       if (!user) {
         document.querySelector("#admin-console").hidden = true;
         setStatus("管理者ページを利用するにはGoogleアカウントでログインしてください。");
@@ -362,7 +367,7 @@ async function initializeAdmin() {
       }
       try {
         const token = await user.getIdTokenResult();
-        if (auth.currentUser?.uid !== user.uid) return;
+        if (adminAuth.currentUser?.uid !== user.uid) return;
         if (!hasAdminRole(token)) {
           document.querySelector("#admin-console").hidden = true;
           setStatus("このアカウントには管理者権限がありません。");
@@ -396,6 +401,80 @@ function initializeAdminForms() {
   detailDialog.addEventListener("click", (event) => {
     if (event.target === detailDialog || event.target.closest("[data-close-user-details]")) {
       detailDialog.close();
+    }
+  });
+  document.querySelectorAll("#admin-notification-compose-dialog, #admin-email-compose-dialog").forEach((dialog) => {
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog || event.target.closest("[data-close-compose]")) dialog.close();
+    });
+  });
+
+  document.querySelector("#admin-notification-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const user = activeDetailUser;
+    if (!user) return;
+    const status = document.querySelector("#admin-notification-status");
+    const submitButton = form.querySelector('[type="submit"]');
+    const title = document.querySelector("#admin-notification-title").value.trim();
+    const body = document.querySelector("#admin-notification-body").value.trim();
+    if (!title || !body) {
+      status.textContent = "タイトルと本文を入力してください。";
+      return;
+    }
+    submitButton.disabled = true;
+    try {
+      await firestoreApi.addDoc(
+        firestoreApi.collection(database, "users", user.uid, "planner", "state", "adminNotifications"),
+        {
+          title,
+          body,
+          createdAt: firestoreApi.serverTimestamp(),
+          readAt: null,
+          createdBy: adminAuth.currentUser?.uid || "",
+        },
+      );
+      document.querySelector("#admin-notification-compose-dialog").close();
+      form.reset();
+      document.querySelector("#admin-user-detail-status").textContent = "アプリ内通知を送信しました。";
+    } catch (error) {
+      console.error("利用者へのアプリ内通知を送信できませんでした。", error);
+      status.textContent = `通知を送信できませんでした: ${error.code || "unknown"}`;
+    } finally {
+      submitButton.disabled = false;
+    }
+  });
+
+  document.querySelector("#admin-email-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const user = activeDetailUser;
+    if (!user?.email) return;
+    const status = document.querySelector("#admin-email-status");
+    const submitButton = form.querySelector('[type="submit"]');
+    const subject = document.querySelector("#admin-email-subject").value.trim();
+    const text = document.querySelector("#admin-email-body").value.trim();
+    if (!subject || !text) {
+      status.textContent = "件名と本文を入力してください。";
+      return;
+    }
+    submitButton.disabled = true;
+    try {
+      await firestoreApi.addDoc(firestoreApi.collection(database, "mail"), {
+        recipientUid: user.uid,
+        to: user.email,
+        message: { subject, text },
+        createdAt: firestoreApi.serverTimestamp(),
+      });
+      document.querySelector("#admin-email-compose-dialog").close();
+      form.reset();
+      document.querySelector("#admin-user-detail-status").textContent =
+        "メール送信リクエストを登録しました。配信状況はFirebaseのメール拡張機能で確認してください。";
+    } catch (error) {
+      console.error("利用者へのメール送信リクエストを登録できませんでした。", error);
+      status.textContent = `メール送信リクエストを登録できませんでした: ${error.code || "unknown"}`;
+    } finally {
+      submitButton.disabled = false;
     }
   });
 
@@ -494,6 +573,20 @@ function initializeAdminForms() {
   document.addEventListener("click", async (event) => {
     const target = event.target;
     if (!(target instanceof Element)) return;
+    if (target.closest("#admin-user-notify-open")) {
+      if (!activeDetailUser) return;
+      document.querySelector("#admin-notification-recipient").textContent =
+        `宛先: ${activeDetailUser.displayName || "利用者"}${activeDetailUser.email ? ` (${activeDetailUser.email})` : ""}`;
+      document.querySelector("#admin-notification-compose-dialog").showModal();
+      return;
+    }
+    if (target.closest("#admin-user-email-open")) {
+      if (!activeDetailUser?.email) return;
+      document.querySelector("#admin-email-recipient").textContent =
+        `宛先: ${activeDetailUser.displayName || "利用者"} (${activeDetailUser.email})`;
+      document.querySelector("#admin-email-compose-dialog").showModal();
+      return;
+    }
     const userDetailsButton = target.closest("[data-show-user-details]");
     if (userDetailsButton) {
       await showUserDetails(userDetailsButton.dataset.showUserDetails);

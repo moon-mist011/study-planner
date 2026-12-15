@@ -5,17 +5,23 @@ import {
   deleteFirestoreAccountData,
 } from "../modules/account-data.js";
 
-test("deletes all study record documents in bounded batches before the state document", async () => {
+test("deletes all account subcollection documents in bounded batches before the state document", async () => {
   const operations = [];
   const recordDocs = Array.from({ length: 451 }, (_, index) => ({
     ref: `record-${index}`,
   }));
+  const announcementReadDocs = [{ ref: "announcement-read-1" }];
+  const adminNotificationDocs = [{ ref: "admin-notification-1" }, { ref: "admin-notification-2" }];
+  const requestedCollections = [];
   const firestoreApi = {
     doc: (_db, ...path) => path.join("/"),
     collection: (stateRef, name) => `${stateRef}/${name}`,
     getDocs: async (collectionRef) => {
-      assert.equal(collectionRef, "users/user-1/planner/state/studyLogs");
-      return { docs: recordDocs };
+      requestedCollections.push(collectionRef);
+      if (collectionRef.endsWith("/studyLogs")) return { docs: recordDocs };
+      if (collectionRef.endsWith("/announcementReads")) return { docs: announcementReadDocs };
+      if (collectionRef.endsWith("/adminNotifications")) return { docs: adminNotificationDocs };
+      assert.fail(`Unexpected collection: ${collectionRef}`);
     },
     writeBatch: () => {
       const batchOperations = [];
@@ -33,13 +39,26 @@ test("deletes all study record documents in bounded batches before the state doc
 
   await deleteFirestoreAccountData(firestoreApi, {}, "user-1");
 
+  assert.deepEqual(requestedCollections.sort(), [
+    "users/user-1/planner/state/adminNotifications",
+    "users/user-1/planner/state/announcementReads",
+    "users/user-1/planner/state/studyLogs",
+  ]);
   assert.deepEqual(operations.map((operation) => operation.refs?.length || 0), [
     ACCOUNT_DELETE_BATCH_SIZE,
-    1,
+    4,
+    0,
     0,
   ]);
+  assert.deepEqual(operations[1].refs, [
+    "record-450",
+    "announcement-read-1",
+    "admin-notification-1",
+    "admin-notification-2",
+  ]);
   assert.equal(operations.at(-1).type, "state");
-  assert.equal(operations.at(-1).ref, "users/user-1/planner/state");
+  assert.equal(operations.at(-2).ref, "users/user-1/planner/state");
+  assert.equal(operations.at(-1).ref, "userDirectory/user-1");
 });
 
 test("does not delete the state document when deleting study record batches fails", async () => {
@@ -47,7 +66,9 @@ test("does not delete the state document when deleting study record batches fail
   const firestoreApi = {
     doc: (_db, ...path) => path.join("/"),
     collection: (stateRef, name) => `${stateRef}/${name}`,
-    getDocs: async () => ({ docs: [{ ref: "record-1" }] }),
+    getDocs: async (collectionRef) => ({
+      docs: collectionRef.endsWith("/studyLogs") ? [{ ref: "record-1" }] : [],
+    }),
     writeBatch: () => ({
       delete() {},
       async commit() {

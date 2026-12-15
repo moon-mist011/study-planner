@@ -23,6 +23,48 @@ service cloud.firestore {
       allow read, write: if request.auth != null && request.auth.uid == userId;
     }
 
+    match /users/{userId}/planner/{documentId}/adminNotifications/{notificationId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['title', 'body', 'createdAt', 'readAt', 'createdBy'])
+        && request.resource.data.keys().hasAll(['title', 'body', 'createdAt', 'readAt', 'createdBy'])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 100
+        && request.resource.data.body is string
+        && request.resource.data.body.size() > 0
+        && request.resource.data.body.size() <= 5000
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.readAt == null
+        && request.resource.data.createdBy == request.auth.uid;
+      allow update: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt'])
+        && request.resource.data.readAt is timestamp;
+      allow delete: if request.auth != null && request.auth.uid == userId;
+    }
+
+    match /mail/{messageId} {
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['recipientUid', 'to', 'message', 'createdAt'])
+        && request.resource.data.keys().hasAll(['recipientUid', 'to', 'message', 'createdAt'])
+        && request.resource.data.recipientUid is string
+        && exists(/databases/$(database)/documents/userDirectory/$(request.resource.data.recipientUid))
+        && request.resource.data.to == get(
+          /databases/$(database)/documents/userDirectory/$(request.resource.data.recipientUid)
+        ).data.email
+        && request.resource.data.message is map
+        && request.resource.data.message.keys().hasOnly(['subject', 'text'])
+        && request.resource.data.message.keys().hasAll(['subject', 'text'])
+        && request.resource.data.message.subject is string
+        && request.resource.data.message.subject.size() > 0
+        && request.resource.data.message.subject.size() <= 200
+        && request.resource.data.message.text is string
+        && request.resource.data.message.text.size() > 0
+        && request.resource.data.message.text.size() <= 10000
+        && request.resource.data.createdAt is timestamp;
+    }
+
     match /announcements/{announcementId} {
       allow read: if isAdmin()
         || (request.auth != null && resource.data.isPublished == true);
