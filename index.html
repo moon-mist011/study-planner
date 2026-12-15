@@ -30,6 +30,7 @@
       <section class="panel auth-panel" aria-labelledby="auth-heading">
         <h1 id="auth-heading">ログイン / 新規登録</h1>
         <p class="auth-message" id="auth-message" role="status" aria-live="polite">認証状態を確認しています。</p>
+        <button class="button button-primary auth-sign-in" type="button" data-google-login disabled>Googleでログイン</button>
         <div data-sign-up-consent>
           <fieldset class="auth-consent">
             <legend>ご利用前にご確認ください</legend>
@@ -38,7 +39,6 @@
           </fieldset>
           <p class="form-hint auth-consent-hint">ゲスト利用には利用規約への同意が必要です。新規登録には両方への同意が必要です。既存アカウントのログインには同意チェックは不要です。</p>
         </div>
-        <button class="button button-primary auth-sign-in" type="button" data-google-login disabled>Googleでログイン</button>
         <button class="button button-secondary auth-sign-in" type="button" data-google-sign-up disabled>Googleで新規登録</button>
         <button class="button button-secondary auth-sign-in" type="button" data-guest-sign-in disabled hidden>ゲストとして利用</button>
         <p class="form-hint auth-guest-hint" data-guest-sign-in-hint hidden>ゲストデータはこのブラウザにのみ保存されます。</p>
@@ -66,6 +66,102 @@
         <p class="eyebrow">MAINTENANCE</p>
         <h1 id="maintenance-heading">メンテナンス中です</h1>
         <p id="maintenance-message">しばらくしてから再度アクセスしてください。</p>
+      </section>
+    </main>
+
+    <main class="page-shell admin-page" id="admin-page" hidden>
+      <p class="auth-message" id="admin-status" role="status" aria-live="polite"></p>
+      <div class="admin-page-heading">
+        <div>
+          <p class="eyebrow">ADMIN</p>
+          <h1>管理者ページ</h1>
+        </div>
+        <div class="admin-page-actions">
+          <span class="admin-realtime-indicator" id="admin-realtime-indicator">
+            <span class="admin-realtime-indicator-dot"></span>
+            <span>リアルタイム更新待機中</span>
+          </span>
+          <a class="button button-secondary button-small" href="./">通常画面へ</a>
+        </div>
+      </div>
+
+      <section class="panel admin-panel" aria-labelledby="admin-system-heading">
+        <div class="section-heading">
+          <div><p class="eyebrow">SYSTEM</p><h2 id="admin-system-heading">システム設定</h2></div>
+        </div>
+        <form class="admin-form" id="admin-system-form">
+          <label class="admin-checkbox">
+            <input type="checkbox" id="admin-maintenance-mode" />
+            メンテナンスモード
+          </label>
+          <label>メンテナンスメッセージ
+            <textarea id="admin-maintenance-message" rows="3" maxlength="1000"></textarea>
+          </label>
+          <div class="admin-form-footer">
+            <button class="button button-primary" type="submit">設定を保存</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="panel admin-panel" aria-labelledby="admin-announcement-heading">
+        <div class="section-heading">
+          <div><p class="eyebrow">ANNOUNCEMENTS</p><h2 id="admin-announcement-heading">お知らせ</h2></div>
+        </div>
+        <form class="admin-form" id="admin-announcement-form">
+          <label>タイトル
+            <input type="text" id="admin-announcement-title" maxlength="100" required />
+          </label>
+          <label>本文
+            <textarea id="admin-announcement-body" rows="5" maxlength="10000" required></textarea>
+          </label>
+          <div class="admin-form-row">
+            <label>種別
+              <select id="admin-announcement-category">
+                <option value="info">お知らせ</option>
+                <option value="update">アップデート</option>
+                <option value="maintenance">メンテナンス</option>
+              </select>
+            </label>
+            <label class="admin-checkbox">
+              <input type="checkbox" id="admin-announcement-published" />
+              公開する
+            </label>
+          </div>
+          <div class="admin-form-footer">
+            <button class="button button-primary" type="submit">お知らせを保存</button>
+            <button class="button button-quiet" type="reset">クリア</button>
+          </div>
+        </form>
+        <div class="admin-list" id="admin-announcement-list"></div>
+      </section>
+
+      <section class="panel admin-panel" aria-labelledby="admin-template-heading">
+        <div class="section-heading">
+          <div><p class="eyebrow">PLAN TEMPLATES</p><h2 id="admin-template-heading">計画テンプレート</h2></div>
+        </div>
+        <form class="admin-form" id="admin-template-form">
+          <label>タイトル
+            <input type="text" id="admin-template-title" maxlength="100" required />
+          </label>
+          <label>概要
+            <textarea id="admin-template-description" rows="3" maxlength="2000"></textarea>
+          </label>
+          <label>期間（日）
+            <input type="number" id="admin-template-duration" min="1" max="3650" value="30" required />
+          </label>
+          <label>タスク（1行に「日数, タスク名」。例: 0, 教科書を読む）
+            <textarea id="admin-template-tasks" rows="6" required></textarea>
+          </label>
+          <label class="admin-checkbox">
+            <input type="checkbox" id="admin-template-published" />
+            公開する
+          </label>
+          <div class="admin-form-footer">
+            <button class="button button-primary" type="submit">テンプレートを保存</button>
+            <button class="button button-quiet" type="reset">クリア</button>
+          </div>
+        </form>
+        <div class="admin-list" id="admin-template-list"></div>
       </section>
     </main>
 

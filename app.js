@@ -36,6 +36,8 @@ import {
   stripStudyRecords,
 } from "./modules/study-records.js";
 import { getDurationSeconds } from "./modules/study-time.js";
+import { hasAdminRole, isAdminPath } from "./modules/admin-access.js";
+import { validateAnnouncement, validatePlanTemplate } from "./modules/admin-content.js";
 
 const LEGACY_STORAGE_KEY = "study-agile-state-v1";
 const STORAGE_KEY_PREFIX = "study-agile-state-v1:";
@@ -51,7 +53,7 @@ async function initializeSystemConfigAccess(user) {
   try {
     const token = await user.getIdTokenResult();
     if (currentUser?.uid !== user.uid) return;
-    currentUserIsAdmin = token.claims.role === "admin";
+    currentUserIsAdmin = hasAdminRole(token);
     systemConfigUnsubscribe?.();
     systemConfigUnsubscribe = null;
     systemMaintenanceEnabled = false;
@@ -233,6 +235,9 @@ const elements = {
   authScreen: document.querySelector("#auth-screen"),
   maintenanceScreen: document.querySelector("#maintenance-screen"),
   maintenanceMessage: document.querySelector("#maintenance-message"),
+  adminPage: document.querySelector("#admin-page"),
+  adminStatus: document.querySelector("#admin-status"),
+  adminRealtimeIndicator: document.querySelector("#admin-realtime-indicator"),
   authMessage: document.querySelector("#auth-message"),
   authUser: document.querySelector("#auth-user"),
   syncStatus: document.querySelector("#sync-status"),
@@ -368,6 +373,9 @@ let firestoreStateRef = null;
 let firestoreApi = null;
 let systemConfigUnsubscribe = null;
 let announcementsUnsubscribe = null;
+let adminConfigUnsubscribe = null;
+let adminAnnouncementsUnsubscribe = null;
+let adminTemplatesUnsubscribe = null;
 let systemMaintenanceEnabled = false;
 let currentUserIsAdmin = false;
 let authenticatedViewReady = false;
@@ -383,6 +391,7 @@ let legacyDataPendingMigration = false;
 let authLoadGeneration = 0;
 let accountDeletionInProgress = false;
 let systemMaintenanceMessage = "";
+let adminInitialized = false;
 let authSignInInProgress = false;
 let googleAuthAttemptInProgress = false;
 let deferredGoogleAuthUser = null;
@@ -562,9 +571,101 @@ function requestGuestPrivacyConsent() {
   });
 }
 
+function setAdminStatus(message, isError = false) {
+  elements.adminStatus.textContent = message;
+  elements.adminStatus.classList.toggle("error", isError);
+}
+
+function setAdminRealtimeIndicator(live) {
+  if (!elements.adminRealtimeIndicator) return;
+  elements.adminRealtimeIndicator.classList.toggle("is-live", live);
+  elements.adminRealtimeIndicator.querySelector("span:last-child").textContent =
+    live ? "リアルタイム更新中" : "リアルタイム更新待機中";
+}
+
+function initializeAdminPage() {
+  if (!firestoreApi || !firestoreDb || !currentUserIsAdmin || adminInitialized) return;
+  adminInitialized = true;
+  setAdminStatus("管理者ページを読み込みました。");
+
+  adminConfigUnsubscribe?.();
+  adminConfigUnsubscribe = firestoreApi.onSnapshot(
+    firestoreApi.doc(firestoreDb, "system", "config"),
+    (snapshot) => {
+      const config = snapshot.exists() ? snapshot.data() : {};
+      document.querySelector("#admin-maintenance-mode").checked = config.maintenanceMode === true;
+      document.querySelector("#admin-maintenance-message").value =
+        typeof config.maintenanceMessage === "string" ? config.maintenanceMessage : "";
+      setAdminRealtimeIndicator(true);
+    },
+    (error) => setAdminStatus(`システム設定を読み込めませんでした: ${error.code || "unknown"}`, true),
+  );
+
+  adminAnnouncementsUnsubscribe?.();
+  adminAnnouncementsUnsubscribe = firestoreApi.onSnapshot(
+    firestoreApi.collection(firestoreDb, "announcements"),
+    (snapshot) => {
+      const list = document.querySelector("#admin-announcement-list");
+      list.innerHTML = snapshot.docs.map((documentSnapshot) => {
+        const item = documentSnapshot.data();
+        return `<div class="admin-list-item">
+          <div><strong>${escapeHtml(item.title || "（タイトルなし）")}</strong>
+          <span>${item.isPublished ? "公開中" : "下書き"}・${escapeHtml(item.category || "info")}</span></div>
+          <div class="admin-list-actions">
+            <button class="button button-secondary button-small" type="button" data-edit-announcement="${escapeHtml(documentSnapshot.id)}">編集</button>
+            <button class="button button-quiet button-small" type="button" data-delete-announcement="${escapeHtml(documentSnapshot.id)}">削除</button>
+          </div>
+        </div>`;
+      }).join("");
+      setAdminRealtimeIndicator(true);
+    },
+    (error) => setAdminStatus(`お知らせを読み込めませんでした: ${error.code || "unknown"}`, true),
+  );
+
+  adminTemplatesUnsubscribe?.();
+  adminTemplatesUnsubscribe = firestoreApi.onSnapshot(
+    firestoreApi.collection(firestoreDb, "planTemplates"),
+    (snapshot) => {
+      const list = document.querySelector("#admin-template-list");
+      list.innerHTML = snapshot.docs.map((documentSnapshot) => {
+        const item = documentSnapshot.data();
+        return `<div class="admin-list-item">
+          <div><strong>${escapeHtml(item.title || "（タイトルなし）")}</strong>
+          <span>${item.isPublished ? "公開中" : "下書き"}・${escapeHtml(item.durationDays)}日・${Array.isArray(item.tasks) ? item.tasks.length : 0}タスク</span></div>
+          <div class="admin-list-actions">
+            <button class="button button-secondary button-small" type="button" data-edit-template="${escapeHtml(documentSnapshot.id)}">編集</button>
+            <button class="button button-quiet button-small" type="button" data-delete-template="${escapeHtml(documentSnapshot.id)}">削除</button>
+          </div>
+        </div>`;
+      }).join("");
+      setAdminRealtimeIndicator(true);
+    },
+    (error) => setAdminStatus(`テンプレートを読み込めませんでした: ${error.code || "unknown"}`, true),
+  );
+}
+
 function setAuthenticatedView(isReady) {
   authenticatedViewReady = isReady;
   elements.adminPageLink.hidden = !currentUser || !currentUserIsAdmin;
+  const onAdminRoute = isAdminPath(window.location.pathname);
+  if (onAdminRoute) {
+    if (currentUserIsAdmin) {
+      elements.authScreen.hidden = true;
+      elements.dashboard.hidden = true;
+      elements.maintenanceScreen.hidden = true;
+      elements.adminPage.hidden = false;
+      elements.bottomNav.classList.add("is-hidden");
+      document.body.classList.remove("recording-fullscreen");
+      initializeAdminPage();
+      return;
+    }
+    if (isReady) {
+      window.location.replace("./");
+      return;
+    }
+  }
+  elements.adminPage.hidden = true;
+  elements.bottomNav.classList.remove("is-hidden");
   updateAnnouncementUnreadUI();
   const showMaintenance = isReady && currentUser && !currentUserIsAdmin && systemMaintenanceEnabled;
   elements.authScreen.hidden = isReady || showMaintenance;
@@ -813,6 +914,13 @@ function handleAuthStateChange(user) {
   systemMaintenanceEnabled = false;
   systemMaintenanceMessage = "";
   currentUserIsAdmin = false;
+  adminInitialized = false;
+  adminConfigUnsubscribe?.();
+  adminConfigUnsubscribe = null;
+  adminAnnouncementsUnsubscribe?.();
+  adminAnnouncementsUnsubscribe = null;
+  adminTemplatesUnsubscribe?.();
+  adminTemplatesUnsubscribe = null;
   if (isGuest) return;
   setLoader("hidden");
   authLoadGeneration += 1;
@@ -2544,7 +2652,163 @@ function setScheduleType(form, kind, selectedPeriod = form.elements.period.value
   });
 }
 
-document.addEventListener("click", (event) => {
+document.querySelector("#admin-system-form")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    await firestoreApi.setDoc(firestoreApi.doc(firestoreDb, "system", "config"), {
+      maintenanceMode: document.querySelector("#admin-maintenance-mode").checked,
+      maintenanceMessage: document.querySelector("#admin-maintenance-message").value.trim(),
+      updatedAt: firestoreApi.serverTimestamp(),
+    }, { merge: true });
+    setAdminStatus("システム設定を保存しました。");
+  } catch (error) {
+    setAdminStatus(`システム設定を保存できませんでした: ${error.code || "unknown"}`, true);
+  }
+});
+
+document.querySelector("#admin-announcement-form")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const announcement = {
+    title: document.querySelector("#admin-announcement-title").value,
+    body: document.querySelector("#admin-announcement-body").value,
+    category: document.querySelector("#admin-announcement-category").value,
+    isPublished: document.querySelector("#admin-announcement-published").checked,
+  };
+  const validationError = validateAnnouncement(announcement);
+  if (validationError) {
+    setAdminStatus(validationError, true);
+    return;
+  }
+  try {
+    const data = {
+      ...announcement,
+      title: announcement.title.trim(),
+      body: announcement.body.trim(),
+      updatedAt: firestoreApi.serverTimestamp(),
+    };
+    const id = form.dataset.editId;
+    if (id) {
+      await firestoreApi.setDoc(firestoreApi.doc(firestoreDb, "announcements", id), data, { merge: true });
+    } else {
+      await firestoreApi.addDoc(firestoreApi.collection(firestoreDb, "announcements"), {
+        ...data,
+        publishedAt: announcement.isPublished ? firestoreApi.serverTimestamp() : null,
+      });
+    }
+    delete form.dataset.editId;
+    form.reset();
+    setAdminStatus("お知らせを保存しました。");
+  } catch (error) {
+    setAdminStatus(`お知らせを保存できませんでした: ${error.code || "unknown"}`, true);
+  }
+});
+
+document.querySelector("#admin-template-form")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const tasks = document.querySelector("#admin-template-tasks").value
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const separator = line.indexOf(",");
+      if (separator < 0) return null;
+      const dayOffset = Number(line.slice(0, separator).trim());
+      const title = line.slice(separator + 1).trim();
+      return { dayOffset, title };
+    });
+  const template = {
+    title: document.querySelector("#admin-template-title").value,
+    description: document.querySelector("#admin-template-description").value,
+    durationDays: Number(document.querySelector("#admin-template-duration").value),
+    tasks,
+    isPublished: document.querySelector("#admin-template-published").checked,
+  };
+  const validationError = validatePlanTemplate(template);
+  if (validationError) {
+    setAdminStatus(validationError, true);
+    return;
+  }
+  try {
+    const data = { ...template, title: template.title.trim(), updatedAt: firestoreApi.serverTimestamp() };
+    const id = form.dataset.editId;
+    if (id) {
+      await firestoreApi.setDoc(firestoreApi.doc(firestoreDb, "planTemplates", id), data, { merge: true });
+    } else {
+      await firestoreApi.addDoc(firestoreApi.collection(firestoreDb, "planTemplates"), data);
+    }
+    delete form.dataset.editId;
+    form.reset();
+    setAdminStatus("テンプレートを保存しました。");
+  } catch (error) {
+    setAdminStatus(`テンプレートを保存できませんでした: ${error.code || "unknown"}`, true);
+  }
+});
+
+document.addEventListener("click", async (event) => {
+  const deleteAnnouncement = event.target.closest("[data-delete-announcement]");
+  if (deleteAnnouncement) {
+    if (window.confirm("このお知らせを削除しますか？")) {
+      try {
+        await firestoreApi.deleteDoc(firestoreApi.doc(firestoreDb, "announcements", deleteAnnouncement.dataset.deleteAnnouncement));
+        setAdminStatus("お知らせを削除しました。");
+      } catch (error) {
+        setAdminStatus(`お知らせを削除できませんでした: ${error.code || "unknown"}`, true);
+      }
+    }
+    return;
+  }
+  const editAnnouncement = event.target.closest("[data-edit-announcement]");
+  if (editAnnouncement) {
+    try {
+      const snapshot = await firestoreApi.getDoc(firestoreApi.doc(firestoreDb, "announcements", editAnnouncement.dataset.editAnnouncement));
+      if (!snapshot.exists()) return;
+      const item = snapshot.data();
+      const form = document.querySelector("#admin-announcement-form");
+      form.dataset.editId = editAnnouncement.dataset.editAnnouncement;
+      document.querySelector("#admin-announcement-title").value = item.title || "";
+      document.querySelector("#admin-announcement-body").value = item.body || "";
+      document.querySelector("#admin-announcement-category").value = item.category || "info";
+      document.querySelector("#admin-announcement-published").checked = item.isPublished === true;
+      form.scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (error) {
+      setAdminStatus(`お知らせを読み込めませんでした: ${error.code || "unknown"}`, true);
+    }
+    return;
+  }
+  const deleteTemplate = event.target.closest("[data-delete-template]");
+  if (deleteTemplate) {
+    if (window.confirm("このテンプレートを削除しますか？")) {
+      try {
+        await firestoreApi.deleteDoc(firestoreApi.doc(firestoreDb, "planTemplates", deleteTemplate.dataset.deleteTemplate));
+        setAdminStatus("テンプレートを削除しました。");
+      } catch (error) {
+        setAdminStatus(`テンプレートを削除できませんでした: ${error.code || "unknown"}`, true);
+      }
+    }
+    return;
+  }
+  const editTemplate = event.target.closest("[data-edit-template]");
+  if (editTemplate) {
+    try {
+      const snapshot = await firestoreApi.getDoc(firestoreApi.doc(firestoreDb, "planTemplates", editTemplate.dataset.editTemplate));
+      if (!snapshot.exists()) return;
+      const item = snapshot.data();
+      const form = document.querySelector("#admin-template-form");
+      form.dataset.editId = editTemplate.dataset.editTemplate;
+      document.querySelector("#admin-template-title").value = item.title || "";
+      document.querySelector("#admin-template-description").value = item.description || "";
+      document.querySelector("#admin-template-duration").value = item.durationDays || 30;
+      document.querySelector("#admin-template-tasks").value =
+        Array.isArray(item.tasks) ? item.tasks.map((task) => `${task.dayOffset}, ${task.title}`).join("\n") : "";
+      document.querySelector("#admin-template-published").checked = item.isPublished === true;
+      form.scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (error) {
+      setAdminStatus(`テンプレートを読み込めませんでした: ${error.code || "unknown"}`, true);
+    }
+    return;
+  }
   const carryAddButton = event.target.closest("[data-carry-add]");
   if (carryAddButton) {
     const row = carryAddButton.closest(".carry-overdue-row");
@@ -2557,6 +2821,10 @@ document.addEventListener("click", (event) => {
   }
   if (event.target.closest(".brand")) {
     event.preventDefault();
+    if (isAdminPath(window.location.pathname)) {
+      window.location.replace("./");
+      return;
+    }
     elements.calendarView.hidden = true;
     elements.recordingView.hidden = true;
     elements.settingsView.hidden = true;
