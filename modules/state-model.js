@@ -117,6 +117,11 @@ export function isTaskMinimumAchieved(task, amount) {
     && recorded >= minimum;
 }
 
+export function didReachMinimum(task, beforeAmount, afterAmount) {
+  return !isTaskMinimumAchieved(task, beforeAmount)
+    && isTaskMinimumAchieved(task, afterAmount);
+}
+
 export function shouldShowTaskInPast(task, state, today) {
   if (task.dailyTodo) {
     return (task.dailyTodoCompletedDates || []).some((date) => date < today);

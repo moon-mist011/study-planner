@@ -5,6 +5,7 @@ import {
   isOverdueUnsubmittedSubmission,
   isTaskCompletedOnDate,
   isTaskMinimumAchieved,
+  didReachMinimum,
   mergeGuestState,
   normalizeState,
   getLapProgress,
@@ -60,9 +61,23 @@ test("calculates unlimited lap progress from cumulative task records", () => {
   assert.ok(getLapProgress(0, 10));
 });
 
+test("didReachMinimum only fires when crossing the minimum", () => {
+  const task = { minimum: 3 };
+  assert.equal(didReachMinimum(task, 2, 3), true);
+  assert.equal(didReachMinimum(task, 0, 5), true);
+  assert.equal(didReachMinimum(task, 3, 4), false);
+  assert.equal(didReachMinimum(task, 1, 2), false);
+  assert.equal(didReachMinimum({ minimum: 3, dailyTodo: true }, 2, 3), false);
+});
+
 test("task cards contain lap progress bar and always-available completion control", () => {
   const appSource = readFileSync(new URL("../app.js", import.meta.url), "utf8");
   assert.match(appSource, /task-lap-progress/);
+  assert.match(appSource, /if \(!task\.dailyTodo\) return null;/);
+  assert.match(appSource, /最低量を達成しました/);
+  assert.match(appSource, /完了にする/);
+  assert.match(appSource, /まだ続ける/);
+  assert.match(appSource, /didReachMinimum\(task, beforeAmount, afterAmount\)/);
   assert.match(appSource, /class="progress-track"/);
   assert.match(appSource, /aria-valuenow="\$\{lapProgress\.percent\}"/);
   assert.match(appSource, /data-mark-task-complete/);
@@ -171,7 +186,7 @@ test("daily todo completion choice is only triggered by the card completion butt
   assert.match(htmlSource, /data-daily-complete-choice="complete">完了/);
   assert.match(appSource, /dailyTodoCompletedDates\.includes\(today\)/);
   assert.ok(recordSubmit);
-  assert.match(recordSubmit, /commitTaskRecord\(task\.id, actual, false\)/);
+  assert.match(recordSubmit, /commitTaskRecord\(task\.id, actual\)/);
   assert.doesNotMatch(recordSubmit, /dailyCompleteDialog|task-outcome|pendingTaskRecord/);
   assert.doesNotMatch(htmlSource, /data-task-outcome/);
   assert.match(appSource, /if \(task\.dailyTodo\) \{\s*openDialog\(elements\.dailyCompleteDialog\)/);
@@ -219,7 +234,7 @@ test("calendar amount markers require a non-daily task to meet its minimum", () 
 
 test("recording a daily todo does not update its completion dates", () => {
   const appSource = readFileSync(new URL("../app.js", import.meta.url), "utf8");
-  const recordCommit = appSource.match(/function commitTaskRecord\(taskId, amount, complete\) \{[\s\S]*?\n\}/)?.[0];
+  const recordCommit = appSource.match(/function commitTaskRecord\(taskId, amount\) \{[\s\S]*?\n\}/)?.[0];
 
   assert.ok(recordCommit);
   assert.doesNotMatch(recordCommit, /dailyTodoCompletedDates/);
