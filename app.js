@@ -46,6 +46,7 @@ const GUEST_MIGRATION_KEY = "study-planner-guest-migration-pending-v1";
 const GUEST_ACTIVE_KEY = "study-planner-guest-active-v1";
 const GUEST_CONSENT_VERSION_KEY = "study-planner-terms-consent-version-v1";
 const TERMS_VERSION = "2026-12-15";
+const AUTH_REDIRECT_PENDING_KEY = "study-planner-auth-redirect-pending-v1";
 const FIREBASE_VERSION = "11.10.0";
 function svgIcon(paths) {
   return `<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${paths}</svg>`;
@@ -86,6 +87,7 @@ async function initializeSystemConfigAccess(user) {
   } catch (error) {
     if (error?.code === "auth/popup-blocked") {
       try {
+        sessionStorage.setItem(AUTH_REDIRECT_PENDING_KEY, "true");
         await firebaseAuthApi.signInWithRedirect(
           firebaseAuth,
           new firebaseAuthApi.GoogleAuthProvider(),
@@ -659,6 +661,9 @@ elements.termsConsentCheckbox.addEventListener("change", updateAuthConsentContro
 elements.privacyConsentCheckbox.addEventListener("change", updateAuthConsentControls);
 elements.guestLinkPrivacyCheckbox.addEventListener("change", () => {
   elements.guestLinkPrivacyAcceptButton.disabled = !elements.guestLinkPrivacyCheckbox.checked;
+  if (elements.guestLinkPrivacyCheckbox.checked) {
+    localStorage.setItem("study-planner-guest-privacy-consent-v1", TERMS_VERSION);
+  }
 });
 elements.guestLinkPrivacyCancelButton.addEventListener("click", () => {
   elements.guestLinkPrivacyDialog.close("cancel");
@@ -669,15 +674,16 @@ elements.guestLinkPrivacyAcceptButton.addEventListener("click", () => {
 });
 
 function requestGuestPrivacyConsent() {
-  elements.guestLinkPrivacyCheckbox.checked = false;
-  elements.guestLinkPrivacyAcceptButton.disabled = true;
+  elements.guestLinkPrivacyCheckbox.checked =
+    localStorage.getItem("study-planner-guest-privacy-consent-v1") === TERMS_VERSION;
+  elements.guestLinkPrivacyAcceptButton.disabled = !elements.guestLinkPrivacyCheckbox.checked;
   elements.guestLinkPrivacyDialog.returnValue = "cancel";
   return new Promise((resolve) => {
     elements.guestLinkPrivacyDialog.addEventListener("close", () => {
       const accepted = elements.guestLinkPrivacyDialog.returnValue === "accept"
         && elements.guestLinkPrivacyCheckbox.checked;
       if (accepted) localStorage.setItem("study-planner-guest-privacy-consent-v1", TERMS_VERSION);
-      resolve(accepted);
+      resolve(accepted ? "accepted" : elements.guestLinkPrivacyCheckbox.checked ? "cancelled" : "unchecked");
     }, { once: true });
     elements.guestLinkPrivacyDialog.showModal();
   });
@@ -943,6 +949,24 @@ function handleAuthStateChange(user) {
   try {
     const guestWasActive = localStorage.getItem(GUEST_ACTIVE_KEY) === "true";
     const consentVersion = localStorage.getItem(GUEST_CONSENT_VERSION_KEY);
+    const legacyGuestState = readLocalState(GUEST_STORAGE_KEY);
+    if (!guestWasActive && legacyGuestState) {
+      localStorage.setItem(GUEST_ACTIVE_KEY, "true");
+      localStorage.setItem(GUEST_CONSENT_VERSION_KEY, TERMS_VERSION);
+      state = legacyGuestState;
+      isGuest = true;
+      guestWarningDismissed = localStorage.getItem("study-planner-guest-warning-dismissed-v1") === "true";
+      initializeAnnouncements(null);
+      setAuthenticatedView(true);
+      setAuthMessage("ゲスト利用中・このブラウザに保存");
+      authInitializing = false;
+      const schedulesMoved = moveDueSchedulesToPools();
+      const pastTasksCompleted = completeAchievedPastTasks();
+      const minimumCompletionsReconciled = reconcileMinimumCompletions();
+      if (schedulesMoved || pastTasksCompleted || minimumCompletionsReconciled) saveState();
+      else render();
+      return;
+    }
     if (guestWasActive && consentVersion === TERMS_VERSION) {
         authInitializing = false;
       state = readLocalState(GUEST_STORAGE_KEY) || emptyState();
@@ -1006,9 +1030,18 @@ async function initializeAuth() {
       }
       handleAuthStateChange(user);
     });
-    void authApi.getRedirectResult(firebaseAuth).catch((error) => {
+    void authApi.getRedirectResult(firebaseAuth).then((result) => {
+      const pendingRedirect = sessionStorage.getItem(AUTH_REDIRECT_PENDING_KEY) === "true";
+      sessionStorage.removeItem(AUTH_REDIRECT_PENDING_KEY);
+      if (!result && pendingRedirect) {
+        if (isGuest) showToast("Googleログインをキャンセルしました。ゲスト利用を続けます。");
+        else showToast("Googleログイン画面からキャンセルしました。");
+      }
+    }).catch((error) => {
+      sessionStorage.removeItem(AUTH_REDIRECT_PENDING_KEY);
       console.error("リダイレクト認証を完了できませんでした。", error);
       setAuthMessage(getGoogleSignInErrorMessage(error), true);
+      if (isGuest) setAuthenticatedView(true);
     });
   } catch (error) {
     console.error("Firebaseを初期化できませんでした。", error);
@@ -1151,11 +1184,15 @@ async function connectGuestToGoogle(statusElement) {
   elements.connectGoogleButton.disabled = true;
   elements.guestWarningSignInButton.disabled = true;
   try {
-    const hasAcceptedPrivacy = localStorage.getItem("study-planner-guest-privacy-consent-v1") === TERMS_VERSION
-      ? true
+    const consentState = localStorage.getItem("study-planner-guest-privacy-consent-v1") === TERMS_VERSION
+      ? "accepted"
       : await requestGuestPrivacyConsent();
-    if (!hasAcceptedPrivacy) {
-      statusElement.textContent = "プライバシーポリシーへの同意が確認できないため、連携を中止しました。";
+    if (consentState === "cancelled") {
+      statusElement.textContent = "連携をキャンセルしました。";
+      return;
+    }
+    if (consentState === "unchecked") {
+      statusElement.textContent = "プライバシーポリシーへの同意を確認できないため、連携を開始できません。";
       return;
     }
     statusElement.textContent = "Googleアカウントに接続しています。";
@@ -1166,6 +1203,7 @@ async function connectGuestToGoogle(statusElement) {
     console.error("Googleアカウントとの連携に失敗しました。", error);
     if (error?.code === "auth/popup-blocked") {
       try {
+        sessionStorage.setItem(AUTH_REDIRECT_PENDING_KEY, "true");
         await firebaseAuthApi.signInWithRedirect(firebaseAuth, new firebaseAuthApi.GoogleAuthProvider());
         return;
       } catch (redirectError) {
@@ -1844,7 +1882,11 @@ function renderTaskCard(task) {
   const directCompleteButton = !completed && task.status !== "closed" && achieved
     ? `<button class="task-complete task-complete-direct" type="button" data-mark-task-complete="${escapeHtml(task.id)}">完了</button>`
     : "";
-  const taskActions = `${task.status === "closed" ? "" : `<button class="text-button icon-action" type="button" data-edit-task="${escapeHtml(task.id)}" aria-label="タスクを編集" title="編集">${ICONS.edit}</button>`}${deleteDailyTaskButton}${carryButtons}${submissionButton}${directCompleteButton}${completed || task.status === "closed" ? "" : `<button class="task-complete" type="button" data-complete-task="${escapeHtml(task.id)}">${completeLabel}</button>`}`;
+  const completedRecordActions = completed && task.status !== "closed"
+    ? `<button class="task-complete" type="button" data-complete-task="${escapeHtml(task.id)}">実績を追加／修正</button>
+       <button class="text-button" type="button" data-edit-today-record="${escapeHtml(task.id)}">既存記録を修正</button>`
+    : "";
+  const taskActions = `${task.status === "closed" ? "" : `<button class="text-button icon-action" type="button" data-edit-task="${escapeHtml(task.id)}" aria-label="タスクを編集" title="編集">${ICONS.edit}</button>`}${deleteDailyTaskButton}${carryButtons}${submissionButton}${directCompleteButton}${completedRecordActions}${completed || task.status === "closed" ? "" : `<button class="task-complete" type="button" data-complete-task="${escapeHtml(task.id)}">${completeLabel}</button>`}`;
   return `<article class="task-card${completed ? " done" : ""}${isPast && !completed && task.status !== "closed" ? " past-uncompleted" : ""}${overdueSubmission ? " submission-overdue" : ""}">
     <div class="task-card-summary">
       <div class="task-main">
@@ -3522,7 +3564,7 @@ document.addEventListener("click", (event) => {
   const completeButton = event.target.closest("[data-complete-task]");
   if (completeButton) {
     const task = state.tasks.find((item) => item.id === completeButton.dataset.completeTask);
-    if (!task || isTaskCompletedOnDate(task, today) || task.status === "closed") return;
+    if (!task || task.status === "closed") return;
     const pool = state.pools.find((item) => item.id === task.poolId);
     const form = document.querySelector("#complete-form");
     openDialog(elements.completeDialog);
@@ -4717,6 +4759,34 @@ function distributeTotal(values, newTotal) {
 }
 
 document.addEventListener("click", (event) => {
+  const todayRecordButton = event.target.closest("[data-edit-today-record]");
+  if (todayRecordButton) {
+    const taskId = todayRecordButton.dataset.editTodayRecord;
+    const task = state.tasks.find((item) => item.id === taskId);
+    if (!task) return;
+    const date = today;
+    const group = getStudyRecordGroup(taskId, date);
+    if (!group.length) {
+      showToast("このタスクには今日の編集可能な実績がありません。");
+      return;
+    }
+    const seconds = group.reduce((total, item) => total + item.seconds, 0);
+    const amount = group.reduce((total, item) => total + item.amount, 0);
+    const pool = state.pools.find((item) => item.id === task.poolId);
+    const form = recordEditDialog.querySelector("form");
+    editingRecord = { taskId, date };
+    form.elements.hours.value = Math.floor(seconds / 3600);
+    form.elements.minutes.value = Math.floor((seconds % 3600) / 60);
+    form.elements.seconds.value = seconds % 60;
+    form.elements.amount.value = amount;
+    recordEditDialog.querySelector("[data-record-edit-title]").textContent =
+      `${formatDate(today, { year: "numeric", month: "long", day: "numeric" })} ・ ${pool?.title || task.title}`;
+    recordEditDialog.querySelector("[data-record-edit-unit]").textContent =
+      `実施量（${pool?.unit || task.unit || "単位なし"}）`;
+    showError(form, "");
+    recordEditDialog.showModal();
+    return;
+  }
   const button = event.target.closest("[data-edit-study-record]");
   if (!button) return;
   const taskId = button.dataset.editStudyRecord;
