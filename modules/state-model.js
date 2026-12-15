@@ -178,6 +178,32 @@ export function reconcileInPeriodStatuses(pools, tasks, today) {
   return changed;
 }
 
+// 旧方式（actualのみ）で記録された量を日別ログへ実体化し、actualをログ合計に揃える。
+// クラウド読み込みでは normalizeState の後に hydrateStudyRecords が studyLogs を
+// 上書きするため、hydrate後にもう一度呼ぶ必要がある（呼ばないと差分が消える）。
+export function materializeLegacyStudyAmounts(tasks) {
+  let changed = false;
+  (Array.isArray(tasks) ? tasks : []).forEach((task) => {
+    if (!task || task.dailyTodo) return;
+    if (!Array.isArray(task.studyLogs)) task.studyLogs = [];
+    const loggedAmount = task.studyLogs.reduce((total, log) => total + Number(log.amount || 0), 0);
+    const storedActual = Number(task.actual);
+    const legacyAmount = Number.isSafeInteger(storedActual) && storedActual >= loggedAmount
+      ? storedActual - loggedAmount
+      : 0;
+    if (legacyAmount > 0) {
+      task.studyLogs.push({ date: task.date, seconds: 0, amount: legacyAmount });
+      changed = true;
+    }
+    const recalculatedActual = task.studyLogs.reduce((total, log) => total + Number(log.amount || 0), 0);
+    if (task.actual !== recalculatedActual) {
+      task.actual = recalculatedActual;
+      changed = true;
+    }
+  });
+  return changed;
+}
+
 export function normalizeState(stored, createId) {
   stored = stored && typeof stored === "object" ? stored : {};
   const events = Array.isArray(stored.events) ? stored.events : [];
@@ -284,22 +310,11 @@ export function normalizeState(stored, createId) {
         && Number.isSafeInteger(Number(log.amount)) && Number(log.amount) >= 0
         && (Number(log.seconds) > 0 || Number(log.amount) > 0))
       .map((log) => ({ date: log.date, seconds: Number(log.seconds), amount: Number(log.amount) }));
-    if (!task.dailyTodo) {
-      const loggedAmount = task.studyLogs.reduce((total, log) => total + Number(log.amount || 0), 0);
-      const storedActual = Number(task.actual);
-      const legacyAmount = Number.isSafeInteger(storedActual) && storedActual >= loggedAmount
-        ? storedActual - loggedAmount
-        : 0;
-      if (legacyAmount > 0) {
-        task.studyLogs.push({ date: task.date, seconds: 0, amount: legacyAmount });
-      }
-    }
-    if (!task.dailyTodo) {
-      task.actual = task.studyLogs.reduce((total, log) => total + Number(log.amount || 0), 0);
-    } else if (!Number.isSafeInteger(Number(task.actual)) || Number(task.actual) < 0) {
+    if (task.dailyTodo && (!Number.isSafeInteger(Number(task.actual)) || Number(task.actual) < 0)) {
       task.actual = task.studyLogs.reduce((total, log) => total + Number(log.amount || 0), 0);
     }
   });
+  materializeLegacyStudyAmounts(tasks);
   const storedTimer = stored.studyTimer;
   const studyTimer = storedTimer && typeof storedTimer.taskId === "string"
     && tasks.some((task) => task.id === storedTimer.taskId)

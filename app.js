@@ -21,6 +21,7 @@ import {
   isTaskCompletedOnDate,
   isTaskMinimumAchieved,
   didReachMinimum,
+  materializeLegacyStudyAmounts,
   mergeGuestState,
   normalizeState,
   reconcileInPeriodStatuses,
@@ -838,6 +839,11 @@ async function loadUserState(user) {
         state = normalizeState(remoteData.state, createId);
         if (remoteData.studyRecordsVersion === 1) {
           hydrateStudyRecords(state, remoteStudyRecords.values());
+          // hydrateで上書きされて消えた旧actual差分を再度実体化する。
+          // 変更があれば後段のsaveStateでクラウドへ書き戻す。
+          if (materializeLegacyStudyAmounts(state.tasks)) {
+            taskProgressReconciled = true;
+          }
         } else {
           shouldSeedCloud = true;
         }
@@ -863,7 +869,7 @@ async function loadUserState(user) {
     }
     taskProgressReconciled = state.pools.reduce(
       (changed, pool) => syncTaskProgress(pool.id) || changed,
-      false,
+      taskProgressReconciled,
     );
     taskProgressReconciled = reconcileInPeriodStatuses(state.pools, state.tasks, today) || taskProgressReconciled;
     loadStage = "端末にユーザーデータを一時保存";
@@ -4421,8 +4427,9 @@ function openTaskDetails(task) {
     { label: "累計実施量", value: `${recorded} ${unit}`.trim() },
   ];
   if (!task.dailyTodo && Number(task.minimum || 0) > 0) {
-    const todayAmount = getTaskStudyRecordOnDate(task, today).amount;
-    const remaining = Math.max(0, Number(task.minimum) - todayAmount);
+    // 最低量判定と同じく、対象日（task.date）の記録量を基準にする。
+    const targetAmount = getTaskStudyRecordOnDate(task, task.date || today).amount;
+    const remaining = Math.max(0, Number(task.minimum) - targetAmount);
     details.push(
       { label: "最低量", value: `${task.minimum} ${unit}`.trim() },
       { label: "完了まで", value: remaining > 0 ? `${remaining} ${unit}` : "達成済み" },

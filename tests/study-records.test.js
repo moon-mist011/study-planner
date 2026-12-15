@@ -9,6 +9,10 @@ import {
   syncStudyRecordDocuments,
   stripStudyRecords,
 } from "../modules/study-records.js";
+import {
+  materializeLegacyStudyAmounts,
+  normalizeState,
+} from "../modules/state-model.js";
 
 test("groups timer and log data into one record per task and date", () => {
   const state = {
@@ -281,4 +285,82 @@ test("removes study records from the cloud state without mutating local state", 
 
   assert.deepEqual(stripStudyRecords(state), { tasks: [{ id: "task-1", title: "Math" }] });
   assert.equal(state.tasks[0].studyLogs.length, 1);
+});
+
+test("materializes legacy actual amounts after hydrating cloud records", () => {
+  // クラウドのstateドキュメントは studyLogs が剥がれた状態で保存される。
+  // 旧方式で記録した1ページ分は actual にだけ残り、ログには無い。
+  const remoteState = {
+    tasks: [{
+      id: "task-1",
+      date: "2026-12-15",
+      minimum: 3,
+      actual: 3,
+      completed: true,
+    }],
+  };
+  const remoteRecords = new Map([
+    ["task-1_2026-12-15", { taskId: "task-1", date: "2026-12-15", seconds: 900, amount: 2 }],
+  ]);
+
+  // app.js の読み込み順序を再現する: normalize → hydrate → 差分実体化
+  const state = normalizeState(remoteState, () => "generated");
+  hydrateStudyRecords(state, remoteRecords.values());
+  const changed = materializeLegacyStudyAmounts(state.tasks);
+
+  assert.equal(changed, true);
+  const task = state.tasks[0];
+  assert.equal(task.actual, 3);
+  assert.equal(
+    task.studyLogs.reduce((total, log) => total + log.amount, 0),
+    3,
+  );
+  assert.equal(
+    task.studyLogs
+      .filter((log) => log.date === "2026-12-15")
+      .reduce((total, log) => total + log.amount, 0),
+    3,
+  );
+
+  // 冪等性: 再実行しても量が増えない
+  assert.equal(materializeLegacyStudyAmounts(state.tasks), false);
+  assert.equal(task.actual, 3);
+  assert.equal(
+    task.studyLogs.reduce((total, log) => total + log.amount, 0),
+    3,
+  );
+
+  // 実体化した分が次回保存時に差分として検出される
+  const changes = getStudyRecordChanges(remoteRecords, getStudyRecordDocuments(state));
+  assert.deepEqual(changes, [{
+    id: "task-1_2026-12-15",
+    record: { taskId: "task-1", date: "2026-12-15", seconds: 900, amount: 3 },
+  }]);
+});
+
+test("materializeLegacyStudyAmounts leaves daily todos and consistent tasks untouched", () => {
+  const tasks = [
+    { id: "daily-1", dailyTodo: true, date: "2026-12-15", actual: 5, studyLogs: [] },
+    {
+      id: "task-1",
+      date: "2026-12-15",
+      actual: 2,
+      studyLogs: [{ date: "2026-12-15", seconds: 60, amount: 2 }],
+    },
+    {
+      id: "task-2",
+      date: "2026-12-15",
+      actual: 1,
+      studyLogs: [{ date: "2026-12-15", seconds: 60, amount: 4 }],
+    },
+  ];
+
+  const changed = materializeLegacyStudyAmounts(tasks);
+
+  assert.equal(tasks[0].actual, 5);
+  assert.deepEqual(tasks[0].studyLogs, []);
+  assert.equal(tasks[1].actual, 2);
+  // actual < ログ合計の場合はログ合計に引き上げる
+  assert.equal(tasks[2].actual, 4);
+  assert.equal(changed, true);
 });
