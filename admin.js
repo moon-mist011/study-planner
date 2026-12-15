@@ -81,6 +81,7 @@ function formatStudyDuration(seconds) {
 function renderUsers(snapshot) {
   const list = document.querySelector("#admin-user-list");
   const summary = document.querySelector("#admin-user-summary");
+  const showUid = document.querySelector("#admin-user-uid-toggle").checked;
   userDirectoryDocuments = new Map();
   const users = snapshot.docs
     .map((userDocument) => {
@@ -112,10 +113,19 @@ function renderUsers(snapshot) {
 
   for (const user of users) {
     const row = list.insertRow();
-    const values = [
+    const identityValues = [
       user.displayName || "（名前未設定）",
       user.email || "—",
-      user.uid,
+    ];
+    for (const value of identityValues) {
+      const cell = row.insertCell();
+      cell.textContent = String(value);
+    }
+    const uidCell = row.insertCell();
+    uidCell.className = "admin-user-uid-column";
+    uidCell.hidden = !showUid;
+    uidCell.textContent = user.uid;
+    const values = [
       formatActivityDate(user.lastSeenAt),
       formatActivityDate(user.lastActivityAt),
       Number.isFinite(user.taskCount) ? user.taskCount : "—",
@@ -127,6 +137,7 @@ function renderUsers(snapshot) {
       cell.textContent = String(value);
     }
     const detailCell = row.insertCell();
+    detailCell.className = "admin-user-detail-column";
     detailCell.append(createButton(
       "詳細",
       "button button-secondary button-small",
@@ -377,6 +388,11 @@ async function initializeAdmin() {
 
 function initializeAdminForms() {
   const detailDialog = document.querySelector("#admin-user-detail-dialog");
+  document.querySelector("#admin-user-uid-toggle").addEventListener("change", (event) => {
+    document.querySelectorAll(".admin-user-uid-column").forEach((cell) => {
+      cell.hidden = !event.currentTarget.checked;
+    });
+  });
   detailDialog.addEventListener("click", (event) => {
     if (event.target === detailDialog || event.target.closest("[data-close-user-details]")) {
       detailDialog.close();

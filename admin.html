@@ -39,22 +39,28 @@
               <h2 id="admin-users-heading">利用者の利用状況</h2>
             </div>
           </div>
-          <p class="admin-user-summary" id="admin-user-summary" role="status" aria-live="polite">
-            利用状況を読み込んでいます。
-          </p>
+          <div class="admin-user-controls">
+            <p class="admin-user-summary" id="admin-user-summary" role="status" aria-live="polite">
+              利用状況を読み込んでいます。
+            </p>
+            <label class="admin-user-uid-toggle">
+              <input type="checkbox" id="admin-user-uid-toggle" />
+              UIDを表示
+            </label>
+          </div>
           <div class="admin-user-table-wrap">
             <table class="admin-user-table">
               <thead>
                 <tr>
                   <th scope="col">アカウント名</th>
                   <th scope="col">メールアドレス</th>
-                  <th scope="col">UID</th>
+                  <th class="admin-user-uid-column" scope="col" hidden>UID</th>
                   <th scope="col">最終ログイン</th>
                   <th scope="col">最終利用</th>
                   <th scope="col">タスク</th>
                   <th scope="col">完了</th>
                   <th scope="col">累計学習時間</th>
-                  <th scope="col">詳細</th>
+                  <th class="admin-user-detail-column" scope="col">詳細</th>
                 </tr>
               </thead>
               <tbody id="admin-user-list">
