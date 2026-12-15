@@ -271,6 +271,25 @@ test("moves a quiz to the past after its date even when it is still incomplete",
   assert.equal(shouldShowTaskInPast(task, state, "2026-12-04"), true);
 });
 
+test("moves quizzes past their deadline regardless of task status or event period", () => {
+  const state = {
+    events: [{ id: "event-1", end: "2026-12-10" }],
+    pools: [],
+    goals: [],
+    quizzes: [{ id: "quiz-1", kind: "quiz", date: "2026-12-03", eventId: "event-1" }],
+  };
+  const tasks = [
+    { id: "active", quizId: "quiz-1", date: "2026-12-03", status: "active", completed: false },
+    { id: "closed", quizId: "quiz-1", date: "2026-12-03", status: "closed", completed: false },
+    { id: "completed", quizId: "quiz-1", date: "2026-12-03", status: "active", completed: true },
+  ];
+
+  for (const task of tasks) {
+    assert.equal(shouldShowTaskInPast(task, state, "2026-12-04"), true);
+    assert.equal(shouldShowTaskInToday(task, state, "2026-12-04"), false);
+  }
+});
+
 test("keeps a submitted assignment in today's section until its deadline passes", () => {
   const task = {
     id: "task-1",

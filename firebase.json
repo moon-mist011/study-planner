@@ -2,6 +2,31 @@
   "firestore": {
     "rules": "firestore.rules"
   },
+  "hosting": {
+    "public": ".",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**",
+      "**/*-debug.log",
+      "README.md",
+      "app-js.html",
+      "package.json",
+      "package-lock.json",
+      "firestore.rules",
+      "scripts/**",
+      "tests/**",
+      "*service-account*.json",
+      "*-firebase-adminsdk-*.json",
+      ".github/**"
+    ],
+    "rewrites": [
+      {
+        "source": "/admin",
+        "destination": "/index.html"
+      }
+    ]
+  },
   "emulators": {
     "firestore": {
       "port": 8080

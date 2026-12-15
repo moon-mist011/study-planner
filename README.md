@@ -164,10 +164,39 @@ python3 -m http.server 8000
 
 Googleログインとユーザーごとのクラウド保存を使うには、Firebaseプロジェクトを用意し、次の設定を行います。
 
-1. Firebase ConsoleでWebアプリを登録し、表示されたWebアプリ設定値を `firebase-config.js` に入力します。`apiKey`、`authDomain`、`projectId`、`appId` が必要です。
+1. Firebase ConsoleでWebアプリを登録し、表示されたWebアプリ設定値を `firebase-config.js` に入力します。`apiKey`、`authDomain`、`projectId`、`appId` が必要です。現在の接続先は `study-planner-moon-mist` です。
 2. Authentication の「Sign-in method」で Google を有効にします。初めてGoogleログインしたアカウントはFirebase Authenticationに自動登録されます。アプリを公開するドメインは Authentication の承認済みドメインにも登録してください。
-3. Firestore Database を作成し、リポジトリの `firestore.rules` の内容をFirestoreのルールとして公開します。ルールはログインユーザーが自分のUID配下のデータだけ読み書きできるようにします。
-4. HTTPS（またはlocalhost）でアプリを配信します。FirebaseのWeb設定値はブラウザに公開される値です。データ保護はFirestoreルールで行ってください。
+3. Firestore Database を作成します。ルールはログインユーザーが自分のUID配下のデータだけ読み書きできるように設定します。
+4. `.firebaserc` はFirebase CLIの既定プロジェクトを `study-planner-moon-mist` に設定しています。Firebase Consoleで接続先を確認してから `firebase deploy --only firestore:rules,hosting` を実行すると、FirestoreルールとHostingをこのプロジェクトへ公開できます。
+5. HTTPS（またはlocalhost）でアプリを配信します。FirebaseのWeb設定値はブラウザに公開される値です。データ保護はFirestoreルールで行ってください。
+
+Firebaseプロジェクトを切り替えても、FirestoreやAuthenticationのデータは別プロジェクトへ自動移行されません。このアプリは `study-planner-moon-mist` の既存データをそのまま利用し、旧プロジェクトのデータやユーザーアカウントは参照しません。旧プロジェクトのデータ自体を削除する操作は行いません。
+
+### 管理者ロール（基盤）
+
+管理者ロールはFirebase Authenticationのカスタムクレーム `role: "admin"` で判定します。一般ユーザーにはこのクレームを設定しません。 `/admin` は管理者にだけ画面を表示し、一般ユーザーや未認証ユーザーは通常画面へ戻します。Firebase Hostingでは `/admin` を `index.html` に書き換えてアプリのルートガードを動作させます。画面アセット自体は静的に配信されます。ロール付与スクリプトはADCを利用し、付与・解除後はIDトークンの更新または再ログインが必要です（詳細は管理者ロールの手順を参照）。
+
+Firebase Authenticationのユーザーを管理できるIAM権限のあるGoogleアカウントでADCを設定し、UIDを指定して実行します。
+
+```sh
+gcloud auth application-default login
+node scripts/set-admin-role.js grant <firebase-auth-uid>
+node scripts/set-admin-role.js revoke <firebase-auth-uid>
+```
+
+このスクリプトは既存カスタムクレームを保持して `role` のみを更新します。サービスアカウント鍵ファイルは不要です。クレーム変更はトークン更新まで反映されないため、ログイン中のブラウザーでは `user.getIdToken(true)` または再ログインを行ってください。
+
+`firestore.rules` の既存 `users/{uid}` 配下の所有者制限は維持します。追加のトップレベルデータは次のとおりです。
+
+- `announcements/{id}`: `title`, `body`, `category` (`info` / `update` / `maintenance`), `isPublished`, `publishedAt`, `updatedAt`
+- `system/config`: `maintenanceMode`, `maintenanceMessage`, `allowNewSignups`, `updatedAt`
+- `planTemplates/{id}`: `title`, `description`, `durationDays`, `tasks` (`{title, dayOffset}` の配列), `isPublished`, `updatedAt`
+
+お知らせ・テンプレートは認証済みユーザーが公開済みドキュメントだけを読め、管理者のみが読み書きできます。一般ユーザー向けの一覧クエリはFirestoreルールで公開条件を検証できるよう `where("isPublished", "==", true)` を必ず指定します。`system/config` は認証済みユーザーが読め、管理者だけが書けます。メンテナンスモードは認証済み一般ユーザーにリアルタイム反映し、管理者は通常画面を引き続き利用できます。未認証のゲスト利用はFirestore設定を読めないため、メンテナンス制御の対象外です。
+
+管理画面ではお知らせ・テンプレートの公開状態を管理し、システム設定でメンテナンスモードを切り替えられます。公開テンプレートを取り込むと、各タスクが `dayOffset` に応じた日付で利用者本人の `users/{uid}/planner/state` に追加されます。テンプレートは最大100タスク、期間は1〜3650日で、day offsetは期間内に制限しています。
+
+`allowNewSignups` は設定ドキュメントで保持しますが、管理画面の切り替え・新規登録の遮断はまだ実装していません。クライアント側だけの制御では迂回できるため、Auth Blocking Function等のサーバー側強制機構を導入するまで保留します。全ユーザー横断のユーザーデータ操作も、管理者クレームを検証するCloud Functions等のサーバー側認可が必要です。
 
 ログイン画面ではGoogleログインに加えてゲスト利用を選べます。ゲストの計画・予定・記録・設定は `localStorage` に保存され、このブラウザ内で利用できます。設定画面の「Googleアカウントと連携」からGoogleログインすると、ゲストデータを既存のクラウドデータと統合してFirestoreへ移行します。連携にはFirebase AuthenticationのGoogleログイン設定とFirestoreが必要です。ゲストデータは、クラウドへの移行が成功するまでブラウザ内に保持されます。
 

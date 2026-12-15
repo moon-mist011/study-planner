@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#f6f7f2" />
+    <meta name="theme-color" content="#163d68" />
     <meta name="description" content="今日やる分だけ決める、柔軟な受験勉強プランナー。" />
     <link rel="manifest" href="./manifest.json" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
@@ -19,6 +19,7 @@
         <span>study<span class="brand-light">planner</span></span>
       </a>
       <div class="auth-controls">
+        <a class="button button-secondary button-small" id="admin-link" href="/admin" hidden>管理画面へ</a>
         <span class="topbar-note" id="auth-user" hidden></span>
         <span class="sync-status" id="sync-status" hidden></span>
         <button class="button button-secondary button-small" type="button" data-google-sign-in hidden>Googleでログイン / 新規登録</button>
@@ -46,6 +47,24 @@
         <p class="guest-warning-status" data-guest-warning-status role="status" aria-live="polite"></p>
         <button class="text-button guest-warning-dismiss" type="button" data-guest-warning-dismiss>非表示</button>
       </aside>
+      <section class="panel public-content-panel" id="announcement-feed" aria-labelledby="announcements-heading" hidden>
+        <div class="section-heading">
+          <div><p class="eyebrow">ANNOUNCEMENTS</p><h2 id="announcements-heading">お知らせ</h2></div>
+        </div>
+        <div class="card-list" id="announcement-list"></div>
+      </section>
+      <section class="panel public-content-panel" id="template-gallery" aria-labelledby="templates-heading" hidden>
+        <div class="section-heading">
+          <div><p class="eyebrow">OFFICIAL PLANS</p><h2 id="templates-heading">学習プランテンプレート</h2></div>
+        </div>
+        <div class="card-list" id="public-template-list"></div>
+      </section>
+      <section class="panel upcoming-template-panel" id="upcoming-template-tasks" aria-labelledby="upcoming-template-heading" hidden>
+        <div class="section-heading">
+          <div><p class="eyebrow">UPCOMING</p><h2 id="upcoming-template-heading">テンプレートからの今後のタスク</h2></div>
+        </div>
+        <div class="card-list" id="upcoming-template-list"></div>
+      </section>
       <div class="sync-error" id="sync-error" role="alert" hidden>
         <span id="sync-error-message"></span>
         <button class="text-button" type="button" id="retry-sync">再同期</button>
@@ -192,6 +211,75 @@
         <h3 class="past-list-heading">イベント</h3>
         <div class="card-list" id="past-event-list"></div>
         <p class="muted-empty" id="past-event-empty">過去のイベントはありません。</p>
+      </section>
+    </main>
+
+    <main class="page-shell admin-page" id="admin-view" hidden>
+      <section class="panel admin-panel admin-intro" aria-labelledby="admin-heading">
+        <p class="eyebrow">ADMINISTRATION</p>
+        <h1 id="admin-heading">管理画面</h1>
+        <p>公開操作は一般ユーザーにすぐ反映されます。タイトル・本文・公開状態を確認してから保存してください。</p>
+        <p id="admin-maintenance-notice" class="admin-maintenance-notice" hidden>メンテナンスモード中です。管理者は通常画面を確認できます。</p>
+        <a class="button button-primary" href="/">通常画面へ戻る</a>
+      </section>
+      <section class="panel admin-panel" aria-labelledby="admin-system-heading">
+        <div class="section-heading"><div><p class="eyebrow">SYSTEM</p><h2 id="admin-system-heading">システム設定</h2></div></div>
+        <form id="system-config-form" class="admin-form">
+          <label class="admin-toggle"><input name="maintenanceMode" type="checkbox" /> メンテナンスモードを有効にする</label>
+          <label>メンテナンス案内文<textarea name="maintenanceMessage" maxlength="2000" rows="3" placeholder="メンテナンス中です。しばらくしてから再度お試しください。"></textarea></label>
+          <p class="form-hint">新規登録受付の切り替えは、サーバー側で強制する仕組みを導入するまで利用できません。</p>
+          <p class="form-hint admin-form-status" role="status" aria-live="polite"></p>
+          <button class="button button-primary" type="submit">システム設定を保存</button>
+        </form>
+      </section>
+      <section class="panel admin-panel" aria-labelledby="admin-announcements-heading">
+        <div class="section-heading"><div><p class="eyebrow">CONTENT</p><h2 id="admin-announcements-heading">お知らせ管理</h2></div></div>
+        <form id="announcement-form" class="admin-form">
+          <input name="documentId" type="hidden" />
+          <label>タイトル<input name="title" maxlength="100" required /></label>
+          <label>本文<textarea name="body" maxlength="10000" rows="5" required></textarea></label>
+          <div class="form-row">
+            <label>種別
+              <select name="category" required>
+                <option value="info">お知らせ</option>
+                <option value="update">アップデート</option>
+                <option value="maintenance">メンテナンス</option>
+              </select>
+            </label>
+            <label class="admin-toggle"><input name="isPublished" type="checkbox" /> 公開する</label>
+          </div>
+          <p class="form-hint admin-form-status" role="status" aria-live="polite"></p>
+          <div class="modal-actions"><button class="button button-quiet" type="button" data-reset-admin-form="announcement-form">入力をクリア</button><button class="button button-primary" type="submit">お知らせを保存</button></div>
+        </form>
+        <div class="admin-record-list" id="admin-announcement-list"></div>
+      </section>
+      <section class="panel admin-panel" aria-labelledby="admin-templates-heading">
+        <div class="section-heading"><div><p class="eyebrow">OFFICIAL PLANS</p><h2 id="admin-templates-heading">テンプレート管理</h2></div></div>
+        <form id="template-form" class="admin-form">
+          <input name="documentId" type="hidden" />
+          <label>タイトル<input name="title" maxlength="100" required /></label>
+          <label>概要<textarea name="description" maxlength="2000" rows="3"></textarea></label>
+          <label>想定学習日数<input name="durationDays" type="number" min="1" max="3650" step="1" required /></label>
+          <label>タスク（JSON配列）
+            <textarea name="tasks" rows="7" required spellcheck="false">[
+  { "title": "学習タスク", "dayOffset": 0 }
+]</textarea>
+          </label>
+          <p class="form-hint">各要素は {"title":"タスク名","dayOffset":0} の形式です。dayOffsetは開始日からの日数（0始まり）で、想定学習日数の範囲内にします。</p>
+          <label class="admin-toggle"><input name="isPublished" type="checkbox" /> 公開する</label>
+          <p class="form-hint admin-form-status" role="status" aria-live="polite"></p>
+          <div class="modal-actions"><button class="button button-quiet" type="button" data-reset-admin-form="template-form">入力をクリア</button><button class="button button-primary" type="submit">テンプレートを保存</button></div>
+        </form>
+        <div class="admin-record-list" id="admin-template-list"></div>
+      </section>
+    </main>
+
+    <main class="page-shell maintenance-page" id="maintenance-view" hidden>
+      <section class="panel maintenance-panel" aria-labelledby="maintenance-heading">
+        <p class="eyebrow">MAINTENANCE</p>
+        <h1 id="maintenance-heading">メンテナンス中</h1>
+        <p id="maintenance-message"></p>
+        <p>管理者は管理画面から状態を確認できます。</p>
       </section>
     </main>
 

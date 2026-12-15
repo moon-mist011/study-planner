@@ -1,24 +1,25 @@
 :root {
   font-family: "Noto Sans JP", "Hiragino Kaku Gothic ProN", "Hiragino Sans", Meiryo, sans-serif;
-  color: #23332d;
-  background: #f6f7f2;
+  color: #1d2d40;
+  background: #f4f7fb;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
-  --green: #27785b;
-  --green-dark: #1d5e46;
-  --green-pale: #e8f3ec;
-  --ink: #23332d;
-  --muted: #829089;
-  --line: #e9ece7;
+  --green: #245b8f;
+  --green-dark: #163d68;
+  --green-pale: #edf4fb;
+  --ink: #1d2d40;
+  --muted: #718096;
+  --line: #dde7f2;
   --white: #fff;
-  --orange: #e58b48;
+  --orange: #4f86c6;
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; min-width: 320px; background: #f6f7f2; }
+body { margin: 0; min-width: 320px; background: #f4f7fb; }
 button, input, select { font: inherit; }
 button { cursor: pointer; }
 .topbar { position: sticky; top: 0; z-index: 40; height: 66px; padding: 0 max(24px, calc((100% - 1120px) / 2)); display: flex; align-items: center; justify-content: flex-start; gap: 12px; background: rgba(255,255,255,.96); border-bottom: 1px solid #edf0ea; }
+body.admin-mode .topbar { background: #fff8f3; border-bottom-color: #efc7a8; }
 .menu-button { display: grid; width: 38px; height: 38px; flex: 0 0 auto; align-content: center; justify-items: center; gap: 5px; border: 1px solid #e8ece6; border-radius: 10px; background: white; }
 .menu-button span { width: 16px; height: 2px; border-radius: 2px; background: #526259; }
 .brand { display: flex; gap: 10px; align-items: center; color: var(--ink); text-decoration: none; font-weight: 700; font-size: 17px; letter-spacing: -.5px; }
@@ -59,6 +60,44 @@ h1 span { color: var(--green); }
 .stat-number { display: block; color: var(--green); font-size: 23px; font-weight: 700; line-height: 1.2; }
 .stat-caption { color: #7c8981; font-size: 10px; }
 .panel { padding: 24px; background: var(--white); border: 1px solid #edf0ea; border-radius: 16px; box-shadow: 0 3px 14px rgba(38,63,49,.025); }
+.admin-page { max-width: 860px; }
+.admin-panel { border-color: #efc7a8; }
+.admin-panel .eyebrow { color: #a45b2d; }
+.admin-panel h1 { color: #784323; }
+.admin-panel > p:not(.eyebrow) { color: #6f5b4d; line-height: 1.7; }
+.admin-panel .button { display: inline-flex; align-items: center; text-decoration: none; background: #a45b2d; }
+.admin-page { display: grid; gap: 16px; }
+.admin-intro .button { margin-top: 6px; }
+.admin-maintenance-notice { padding: 11px 13px; border: 1px solid #efc7a8; border-radius: 9px; color: #784323 !important; background: #fff8f3; }
+.admin-toggle { display: flex; min-height: 42px; align-items: center; gap: 10px; }
+.admin-toggle input { width: 18px; height: 18px; accent-color: #a45b2d; }
+.admin-form { display: grid; gap: 14px; }
+.admin-form .form-row { align-items: end; }
+.admin-form label { display: grid; gap: 7px; color: #48584f; font-size: 12px; font-weight: 600; }
+.admin-form input:not([type="checkbox"]), .admin-form select, .admin-form textarea { width: 100%; padding: 11px 12px; border: 1px solid #dfe5df; border-radius: 8px; color: var(--ink); background: white; font-size: 13px; }
+.admin-form textarea { resize: vertical; line-height: 1.6; }
+.admin-form .admin-toggle { display: flex; }
+.admin-form-status { min-height: 1.5em; margin: 0; color: #52725f; }
+.admin-form-status.error { color: #a64b40; }
+.admin-record-list { display: grid; gap: 9px; margin-top: 18px; }
+.admin-record { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 9px; }
+.admin-record h3 { margin: 0 0 4px; font-size: 13px; }
+.admin-record p { margin: 0; color: var(--muted); font-size: 11px; }
+.admin-record-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.admin-delete-button { color: #a64b40; }
+.public-content-panel { margin-bottom: 16px; }
+.announcement-card, .template-card { padding: 14px; border: 1px solid var(--line); border-radius: 10px; }
+.announcement-card h3, .template-card h3 { margin: 8px 0; font-size: 14px; }
+.announcement-card p, .template-card p { margin: 0; color: #66746b; font-size: 12px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.announcement-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 10px; }
+.announcement-category { color: #a45b2d; font-weight: 700; }
+.template-card .card-top { margin-bottom: 8px; }
+.template-card .badge { flex: 0 0 auto; }
+.template-task-count { margin: 0 0 10px !important; }
+.maintenance-page { max-width: 760px; }
+.maintenance-panel { border-color: #efc7a8; text-align: center; }
+.maintenance-panel .eyebrow, .maintenance-panel h1 { color: #a45b2d; }
+.maintenance-panel p { color: #6f5b4d; line-height: 1.8; }
 .today-section { margin-bottom: 20px; scroll-margin-top: 78px; }
 .daily-todos-section { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--line); }
 .daily-todos-section .section-heading { margin-bottom: 12px; }
@@ -640,3 +679,256 @@ button.calendar-cell:hover { background: #f7faf6; }
 /* ポップアップ中は背景をスクロールさせない */
 html:has(dialog[open]) { overflow: hidden; }
 dialog[open], dialog[open] * { overscroll-behavior: contain; }
+
+/* Navy / blue theme */
+body.admin-mode .topbar,
+.topbar {
+  background: rgba(255,255,255,.96);
+  border-bottom-color: #dde7f2;
+}
+
+.menu-button,
+.welcome-stats,
+.panel,
+.settings-panel,
+.calendar-panel,
+.modal,
+.menu-dialog,
+.mini-calendar,
+.calendar-agenda,
+.past-group {
+  border-color: #dde7f2;
+}
+
+.menu-button span,
+.bottom-nav-item,
+.menu-heading,
+.topbar-note,
+.sync-status,
+.eyebrow,
+.welcome-copy,
+.stat-caption,
+.section-date,
+.empty-state,
+.muted-empty,
+.page-footer,
+.optional,
+.form-hint,
+.modal-description,
+.recording-clock,
+.recording-select-hint,
+.recording-option-detail,
+.recording-empty,
+.calendar-weekdays,
+.calendar-marker-more,
+.agenda-kind,
+.study-heatmap-legend,
+.calendar-study-item span {
+  color: #718096;
+}
+
+.brand-mark,
+.button-primary,
+.task-complete,
+.calendar-cell.is-today .calendar-day-number,
+.calendar-today,
+.mini-calendar-cell.is-today > span {
+  background: #245b8f;
+  color: #fff;
+}
+
+.button-primary:hover,
+.task-complete:hover {
+  background: #163d68;
+}
+
+.button-secondary,
+.subject-filter summary,
+.schedule-type-option.selected,
+.quick-amounts button,
+.calendar-today {
+  color: #245b8f;
+  background: #edf4fb;
+}
+
+.button-secondary:hover,
+.subject-filter summary:hover,
+.quick-amounts button:hover,
+.menu-item:hover,
+.bottom-nav-item:hover,
+.bottom-nav-item:focus-visible,
+.recording-task-option:hover,
+.recording-task-option:focus-visible {
+  color: #163d68;
+  background: #e3eef8;
+}
+
+.event-card,
+.mini-calendar,
+.calendar-agenda,
+.calendar-archive-total,
+.calendar-archive-monthly,
+.past-group,
+.record-detail-row,
+.recording-task-option {
+  background: #fbfdff;
+}
+
+.bottom-nav {
+  border-right-color: #dde7f2;
+  border-top-color: #dde7f2;
+  background: rgba(255,255,255,.96);
+}
+
+.subject-filter-options,
+.subject-filter-options label,
+.subject-filter summary,
+.admin-form input:not([type="checkbox"]),
+.admin-form select,
+.admin-form textarea,
+.modal input,
+.modal select,
+.modal textarea,
+.calendar-nav,
+.icon-button,
+.schedule-type-switch,
+.task-outcome,
+.calendar-study-item,
+.calendar-archive-subjects,
+.record-detail-row,
+.recording-task-option {
+  border-color: #cfddea;
+  background-color: #f8fbfe;
+}
+
+.modal input:focus,
+.modal select:focus,
+.modal textarea:focus {
+  border-color: #4f86c6;
+  box-shadow: 0 0 0 3px #e6eff8;
+}
+
+.mini-calendar-cell:hover,
+button.calendar-cell:hover,
+.menu-item:hover,
+.bottom-nav-item:hover,
+.bottom-nav-item:focus-visible {
+  background: #eef5fb;
+}
+
+.mini-calendar-cell.is-selected,
+.calendar-cell.is-selected {
+  outline-color: #4f86c6;
+  background: #f5f9fd;
+}
+
+.mini-calendar-cell.is-today > span {
+  background: #245b8f;
+}
+
+.progress-track,
+.calendar-archive-bar-track,
+.calendar-subject-bar-track {
+  background: #e8f0f7;
+}
+
+.progress-fill,
+.calendar-archive-bar {
+  background: #4f86c6;
+}
+
+.badge,
+.quiz-card.completed,
+.task-card.done,
+.task-card.done .task-complete,
+.calendar-study-item,
+.calendar-archive-subjects,
+.task-outcome,
+.record-detail-row,
+.calendar-event-band,
+.agenda-event strong,
+.calendar-study-time,
+.calendar-study-total,
+.calendar-study-item time,
+.calendar-archive-total p,
+.calendar-archive-month time {
+  color: #163d68;
+  background: #edf4fb;
+  border-color: #cfddea;
+}
+
+.calendar-cell.study-level-1,
+.study-heatmap-key.level-1 i { background: #edf4fb; }
+.calendar-cell.study-level-2,
+.study-heatmap-key.level-2 i { background: #ddeafa; }
+.calendar-cell.study-level-3,
+.study-heatmap-key.level-3 i { background: #bdd5ef; }
+.calendar-cell.study-level-4,
+.study-heatmap-key.level-4 i { background: #91b7df; }
+.calendar-cell.study-level-5,
+.study-heatmap-key.level-5 i { background: #5d91c5; }
+
+.calendar-marker,
+.calendar-marker.quiz,
+.mini-calendar-submission-band {
+  color: #245b8f;
+  background: #dceaf6;
+}
+
+.calendar-event-band {
+  background: #dceaf6;
+}
+
+.recording-view {
+  background: radial-gradient(ellipse at 50% 35%, #fff 0%, #f4f7fb 72%);
+}
+
+.recording-task-title,
+.recording-task-title-button,
+.recording-task-title-button:hover,
+.calendar-today,
+.detail-title:hover,
+.text-link,
+.text-button,
+.mini-calendar-title:hover {
+  color: #245b8f;
+}
+
+.recording-task-title-button:focus-visible,
+.detail-title:focus-visible {
+  outline-color: #4f86c6;
+}
+
+.modal::backdrop,
+.menu-dialog::backdrop {
+  background: rgba(22,61,104,.32);
+}
+
+.admin-panel,
+.admin-maintenance-notice,
+.maintenance-panel,
+body.admin-mode .topbar {
+  border-color: #a9c2dc;
+}
+
+.admin-panel .eyebrow,
+.admin-panel h1,
+.admin-maintenance-notice,
+.maintenance-panel .eyebrow,
+.maintenance-panel h1,
+.announcement-category {
+  color: #163d68;
+}
+
+.admin-panel > p:not(.eyebrow),
+.maintenance-panel p,
+.admin-form label,
+.admin-record p {
+  color: #718096;
+}
+
+.admin-panel .button,
+.admin-toggle input {
+  background: #245b8f;
+  accent-color: #245b8f;
+}

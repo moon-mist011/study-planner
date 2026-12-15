@@ -23,6 +23,7 @@ import {
   mergeGuestState,
   normalizeState,
   reconcileInPeriodStatuses,
+  restoreBackup,
   shouldShowTaskInPast,
   shouldShowTaskInToday,
   getLapProgress,
@@ -34,6 +35,7 @@ import {
   syncStudyRecordDocuments,
   stripStudyRecords,
 } from "./modules/study-records.js";
+import { getDurationSeconds } from "./modules/study-time.js";
 
 const LEGACY_STORAGE_KEY = "study-agile-state-v1";
 const STORAGE_KEY_PREFIX = "study-agile-state-v1:";
@@ -43,6 +45,175 @@ const GUEST_MIGRATION_KEY = "study-planner-guest-migration-pending-v1";
 const FIREBASE_VERSION = "11.10.0";
 function svgIcon(paths) {
   return `<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${paths}</svg>`;
+}
+
+async function initializeSystemConfigAccess(user) {
+  try {
+    const token = await user.getIdTokenResult();
+    if (currentUser?.uid !== user.uid) return;
+    currentUserIsAdmin = token.claims.role === "admin";
+    systemConfigUnsubscribe?.();
+    systemConfigUnsubscribe = null;
+    systemMaintenanceEnabled = false;
+    systemMaintenanceMessage = "";
+    if (currentUserIsAdmin) {
+      setAuthenticatedView(authenticatedViewReady);
+      return;
+    }
+
+    systemConfigUnsubscribe = firestoreApi.onSnapshot(
+      firestoreApi.doc(firestoreDb, "system", "config"),
+      (snapshot) => {
+        const config = snapshot.exists() ? snapshot.data() : {};
+        systemMaintenanceEnabled = config.maintenanceMode === true;
+        systemMaintenanceMessage = typeof config.maintenanceMessage === "string"
+          ? config.maintenanceMessage.trim()
+          : "";
+        setAuthenticatedView(authenticatedViewReady);
+      },
+      (error) => {
+        console.error("システム設定を取得できませんでした。", error);
+        const detail = error?.code === "permission-denied"
+          ? "Firestoreの最新ルールをデプロイしてください。"
+          : "通信状態を確認してください。";
+        setAuthMessage(`メンテナンス設定を確認できませんでした。${detail}${error?.code ? ` (${error.code})` : ""}`, true);
+      },
+    );
+  } catch (error) {
+    console.error("ユーザーの管理者ロールを確認できませんでした。", error);
+    if (currentUser?.uid === user.uid) {
+      setAuthMessage("アカウント権限を確認できませんでした。再読み込みしてください。", true);
+    }
+  }
+}
+
+function updateAnnouncementUnreadUI() {
+  const unreadCount = announcements.filter((announcement) => !readAnnouncementIds.has(announcement.id)).length;
+  const hasUnread = Boolean(currentUser) && unreadCount > 0;
+  elements.announcementsBadge.hidden = !hasUnread;
+  elements.menuUnreadBadge.hidden = !hasUnread;
+  elements.announcementsNavButton.setAttribute(
+    "aria-label",
+    hasUnread ? `お知らせ、未読${unreadCount}件` : "お知らせ",
+  );
+}
+
+function renderAnnouncements() {
+  const unreadCount = announcements.filter((announcement) => !readAnnouncementIds.has(announcement.id)).length;
+  elements.announcementsList.innerHTML = announcements.map((announcement) => {
+    const isRead = readAnnouncementIds.has(announcement.id);
+    const isExpanded = expandedAnnouncementIds.has(announcement.id);
+    const titleId = `announcement-title-${escapeHtml(announcement.id)}`;
+    const bodyId = `announcement-body-${escapeHtml(announcement.id)}`;
+    const categoryLabels = { info: "お知らせ", update: "アップデート", maintenance: "メンテナンス" };
+    const category = categoryLabels[announcement.category] || categoryLabels.info;
+    const publishedDate = announcement.publishedAt?.toDate
+      ? new Intl.DateTimeFormat("ja-JP", { year: "numeric", month: "long", day: "numeric" })
+        .format(announcement.publishedAt.toDate())
+      : "";
+    return `<article class="announcement-card${isRead ? " is-read" : ""}">
+      <button class="announcement-toggle" type="button" data-toggle-announcement="${escapeHtml(announcement.id)}"
+        aria-expanded="${isExpanded}" aria-controls="${bodyId}" aria-labelledby="${titleId}">
+        <span class="announcement-unread-dot" aria-hidden="true"></span>
+        <span class="announcement-heading">
+          <strong id="${titleId}">${escapeHtml(announcement.title || "（タイトルなし）")}</strong>
+          <span class="announcement-meta"><span class="announcement-category">${category}</span>${publishedDate ? `<time>${escapeHtml(publishedDate)}</time>` : ""}</span>
+        </span>
+        <span class="announcement-chevron" aria-hidden="true">⌄</span>
+      </button>
+      <div class="announcement-body" id="${bodyId}"${isExpanded ? "" : " hidden"}>${escapeHtml(announcement.body || "")}</div>
+    </article>`;
+  }).join("");
+  elements.announcementsEmpty.hidden = isGuest || announcements.length > 0;
+  if (isGuest) {
+    elements.announcementsStatus.textContent = "Googleアカウントでログインするとお知らせを確認できます。";
+    elements.announcementsStatus.classList.remove("error");
+  } else if (announcementLoadError) {
+    elements.announcementsStatus.textContent = announcementLoadError;
+    elements.announcementsStatus.classList.add("error");
+  } else if (announcementsLoading) {
+    elements.announcementsStatus.textContent = "お知らせを読み込んでいます。";
+    elements.announcementsStatus.classList.remove("error");
+  } else if (announcements.length === 0) {
+    elements.announcementsStatus.textContent = "";
+    elements.announcementsStatus.classList.remove("error");
+  } else {
+    elements.announcementsStatus.textContent = unreadCount ? `未読のお知らせ ${unreadCount} 件` : "すべて既読です";
+    elements.announcementsStatus.classList.remove("error");
+  }
+  updateAnnouncementUnreadUI();
+}
+
+function initializeAnnouncements(user) {
+  announcementsUnsubscribe?.();
+  announcementsUnsubscribe = null;
+  const generation = ++announcementsGeneration;
+  announcements = [];
+  readAnnouncementIds = new Set();
+  expandedAnnouncementIds = new Set();
+  announcementLoadError = "";
+  announcementsLoading = Boolean(user);
+  renderAnnouncements();
+  if (!user) return;
+
+  const announcementsQuery = firestoreApi.query(
+    firestoreApi.collection(firestoreDb, "announcements"),
+    firestoreApi.where("isPublished", "==", true),
+  );
+  const userStateRef = firestoreApi.doc(firestoreDb, "users", user.uid, "planner", "state");
+  const readsCollection = firestoreApi.collection(userStateRef, "announcementReads");
+  const unsubscribeAnnouncements = firestoreApi.onSnapshot(announcementsQuery, (snapshot) => {
+    if (generation !== announcementsGeneration || currentUser?.uid !== user.uid) return;
+    announcements = snapshot.docs.map((announcementDoc) => ({
+      id: announcementDoc.id,
+      ...announcementDoc.data(),
+    })).sort((left, right) => {
+      const leftTime = left.publishedAt?.toMillis?.() || 0;
+      const rightTime = right.publishedAt?.toMillis?.() || 0;
+      return rightTime - leftTime || String(left.title || "").localeCompare(String(right.title || ""), "ja");
+    });
+    announcementsLoading = false;
+    announcementLoadError = "";
+    renderAnnouncements();
+  }, (error) => {
+    if (generation !== announcementsGeneration) return;
+    console.error("公開お知らせを読み込めませんでした。", error);
+    announcementsLoading = false;
+    announcementLoadError = error.code === "permission-denied"
+      ? "お知らせの読み取りが拒否されました。Firestoreルールをデプロイしてください。"
+      : "お知らせを読み込めませんでした。通信状態を確認してください。";
+    renderAnnouncements();
+  });
+  const unsubscribeReads = firestoreApi.onSnapshot(readsCollection, (snapshot) => {
+    if (generation !== announcementsGeneration || currentUser?.uid !== user.uid) return;
+    readAnnouncementIds = new Set(snapshot.docs.map((readDoc) => readDoc.id));
+    renderAnnouncements();
+  }, (error) => {
+    if (generation !== announcementsGeneration) return;
+    console.error("お知らせの既読状態を読み込めませんでした。", error);
+    announcementLoadError = "お知らせの既読状態を読み込めませんでした。";
+    renderAnnouncements();
+  });
+  announcementsUnsubscribe = () => {
+    unsubscribeAnnouncements();
+    unsubscribeReads();
+  };
+}
+
+async function markAnnouncementRead(announcementId) {
+  const user = currentUser;
+  if (!user || readAnnouncementIds.has(announcementId)) return;
+  try {
+    const userStateRef = firestoreApi.doc(firestoreDb, "users", user.uid, "planner", "state");
+    await firestoreApi.setDoc(
+      firestoreApi.doc(userStateRef, "announcementReads", announcementId),
+      { readAt: firestoreApi.serverTimestamp() },
+    );
+  } catch (error) {
+    console.error("お知らせを既読にできませんでした。", error);
+    announcementLoadError = "お知らせを既読にできませんでした。通信状態を確認してください。";
+    renderAnnouncements();
+  }
 }
 
 const ICONS = {
@@ -60,10 +231,20 @@ const ICONS = {
 
 const elements = {
   authScreen: document.querySelector("#auth-screen"),
+  maintenanceScreen: document.querySelector("#maintenance-screen"),
+  maintenanceMessage: document.querySelector("#maintenance-message"),
   authMessage: document.querySelector("#auth-message"),
   authUser: document.querySelector("#auth-user"),
   syncStatus: document.querySelector("#sync-status"),
-  signInButtons: document.querySelectorAll("[data-google-sign-in]"),
+  termsConsentCheckbox: document.querySelector("[data-accept-terms]"),
+  privacyConsentCheckbox: document.querySelector("[data-accept-privacy]"),
+  signUpConsent: document.querySelector("[data-sign-up-consent]"),
+  guestLinkPrivacyDialog: document.querySelector("#guest-link-privacy-dialog"),
+  guestLinkPrivacyCheckbox: document.querySelector("[data-guest-link-privacy-consent]"),
+  guestLinkPrivacyAcceptButton: document.querySelector("[data-guest-link-accept]"),
+  guestLinkPrivacyCancelButton: document.querySelector("[data-guest-link-cancel]"),
+  loginButtons: document.querySelectorAll("[data-google-login]"),
+  signUpButton: document.querySelector("[data-google-sign-up]"),
   guestSignInButton: document.querySelector("[data-guest-sign-in]"),
   guestSignInHint: document.querySelector("[data-guest-sign-in-hint]"),
   signOutButton: document.querySelector("#google-sign-out"),
@@ -111,6 +292,13 @@ const elements = {
   carryOverdueDialog: document.querySelector("#carry-overdue-dialog"),
   studyLogDialog: document.querySelector("#study-log-dialog"),
   settingsView: document.querySelector("#settings-view"),
+  announcementsView: document.querySelector("#announcements-view"),
+  announcementsList: document.querySelector("#announcement-list"),
+  announcementsStatus: document.querySelector("#announcements-status"),
+  announcementsEmpty: document.querySelector("#announcements-empty"),
+  announcementsBadge: document.querySelector("[data-announcements-badge]"),
+  menuUnreadBadge: document.querySelector("[data-menu-unread-badge]"),
+  announcementsNavButton: document.querySelector(".announcements-nav-item"),
   settingsDialog: document.querySelector("#settings-view"),
   settingsSubjects: document.querySelector("#settings-subject-list"),
   guestConnectSection: document.querySelector("[data-guest-connect]"),
@@ -119,6 +307,8 @@ const elements = {
   connectGoogleStatus: document.querySelector("[data-connect-google-status]"),
   accountDeleteSection: document.querySelector("[data-account-delete-section]"),
   menuDialog: document.querySelector("#menu-dialog"),
+  contactDialog: document.querySelector("#contact-dialog"),
+  adminPageLink: document.querySelector("[data-admin-page-link]"),
   bottomNav: document.querySelector(".bottom-nav"),
   calendarView: document.querySelector("#calendar-view"),
   recordingView: document.querySelector("#recording-view"),
@@ -176,11 +366,27 @@ let firebaseAuthApi = null;
 let firestoreDb = null;
 let firestoreStateRef = null;
 let firestoreApi = null;
+let systemConfigUnsubscribe = null;
+let announcementsUnsubscribe = null;
+let systemMaintenanceEnabled = false;
+let currentUserIsAdmin = false;
+let authenticatedViewReady = false;
+let announcements = [];
+let readAnnouncementIds = new Set();
+let expandedAnnouncementIds = new Set();
+let announcementsLoading = false;
+let announcementLoadError = "";
+let announcementsGeneration = 0;
 let saveQueue = Promise.resolve();
 const cloudStudyRecordsByUser = new Map();
 let legacyDataPendingMigration = false;
 let authLoadGeneration = 0;
 let accountDeletionInProgress = false;
+let systemMaintenanceMessage = "";
+let authSignInInProgress = false;
+let googleAuthAttemptInProgress = false;
+let deferredGoogleAuthUser = null;
+let rejectedGoogleAuthUserId = "";
 function createId() {
   return crypto.randomUUID();
 }
@@ -259,6 +465,22 @@ async function writeCloudState(stateRef, data, updatedAt = Date.now(), uid) {
     clientUpdatedAt: updatedAt,
     updatedAt: firestoreApi.serverTimestamp(),
   });
+  await firestoreApi.setDoc(
+    firestoreApi.doc(firestoreDb, "userDirectory", uid),
+    {
+      registered: true,
+      email: currentUser?.email || "",
+      displayName: currentUser?.displayName || "",
+      lastActivityAt: firestoreApi.serverTimestamp(),
+      updatedAt: firestoreApi.serverTimestamp(),
+      clientUpdatedAt: updatedAt,
+      taskCount: Array.isArray(data.tasks) ? data.tasks.length : 0,
+      completedTaskCount: Array.isArray(data.tasks) ? data.tasks.filter((task) => task.completed).length : 0,
+      studySeconds: [...getStudyRecordDocuments(data).values()]
+        .reduce((total, record) => total + record.seconds, 0),
+    },
+    { merge: true },
+  );
 }
 
 async function writeCloudStudyRecords(stateRef, data, uid) {
@@ -302,12 +524,60 @@ function setAuthMessage(message, isError = false) {
   elements.syncError.hidden = !isError || !currentUser || elements.dashboard.hidden;
 }
 
+function updateAuthConsentControls() {
+  const hasAcceptedTerms = elements.termsConsentCheckbox.checked;
+  const hasAcceptedPrivacy = elements.privacyConsentCheckbox.checked;
+  const canAuthenticate = Boolean(firebaseAuth && firebaseAuthApi && firestoreDb && firestoreApi)
+    && !currentUser
+    && !firebaseAuth.currentUser
+    && !authSignInInProgress;
+  elements.loginButtons.forEach((button) => { button.disabled = !canAuthenticate; });
+  elements.signUpButton.disabled = !canAuthenticate || !hasAcceptedTerms || !hasAcceptedPrivacy;
+  elements.guestSignInButton.disabled = !hasAcceptedTerms || Boolean(currentUser) || authSignInInProgress;
+}
+
+elements.termsConsentCheckbox.addEventListener("change", updateAuthConsentControls);
+elements.privacyConsentCheckbox.addEventListener("change", updateAuthConsentControls);
+elements.guestLinkPrivacyCheckbox.addEventListener("change", () => {
+  elements.guestLinkPrivacyAcceptButton.disabled = !elements.guestLinkPrivacyCheckbox.checked;
+});
+elements.guestLinkPrivacyCancelButton.addEventListener("click", () => {
+  elements.guestLinkPrivacyDialog.close("cancel");
+});
+elements.guestLinkPrivacyAcceptButton.addEventListener("click", () => {
+  if (!elements.guestLinkPrivacyCheckbox.checked) return;
+  elements.guestLinkPrivacyDialog.close("accept");
+});
+
+function requestGuestPrivacyConsent() {
+  elements.guestLinkPrivacyCheckbox.checked = false;
+  elements.guestLinkPrivacyAcceptButton.disabled = true;
+  elements.guestLinkPrivacyDialog.returnValue = "cancel";
+  return new Promise((resolve) => {
+    elements.guestLinkPrivacyDialog.addEventListener("close", () => {
+      resolve(elements.guestLinkPrivacyDialog.returnValue === "accept"
+        && elements.guestLinkPrivacyCheckbox.checked);
+    }, { once: true });
+    elements.guestLinkPrivacyDialog.showModal();
+  });
+}
+
 function setAuthenticatedView(isReady) {
-  elements.authScreen.hidden = isReady;
-  elements.dashboard.hidden = !isReady;
+  authenticatedViewReady = isReady;
+  elements.adminPageLink.hidden = !currentUser || !currentUserIsAdmin;
+  updateAnnouncementUnreadUI();
+  const showMaintenance = isReady && currentUser && !currentUserIsAdmin && systemMaintenanceEnabled;
+  elements.authScreen.hidden = isReady || showMaintenance;
+  elements.dashboard.hidden = !isReady || showMaintenance;
+  elements.maintenanceScreen.hidden = !showMaintenance;
+  if (showMaintenance) {
+    elements.maintenanceMessage.textContent = systemMaintenanceMessage
+      || "しばらくしてから再度アクセスしてください。";
+  }
   elements.recordingView.hidden = true;
   elements.settingsView.hidden = true;
   document.body.classList.remove("recording-fullscreen");
+  if (showMaintenance) elements.announcementsView.hidden = true;
   elements.guestWarning.hidden = !isGuest || guestWarningDismissed;
   elements.authUser.hidden = !currentUser && !isGuest;
   elements.authUser.textContent = isGuest ? "ゲスト" : currentUser?.displayName || currentUser?.email || "";
@@ -317,12 +587,14 @@ function setAuthenticatedView(isReady) {
   elements.guestConnectSection.hidden = !isGuest;
   elements.googleConnected.hidden = !currentUser;
   elements.accountDeleteSection.hidden = !currentUser;
-  elements.signInButtons.forEach((button) => {
+  elements.loginButtons.forEach((button) => {
     button.hidden = Boolean(currentUser) || isGuest;
-    button.disabled = !firebaseAuth || Boolean(currentUser);
   });
-  const canSignIn = [...elements.signInButtons].some((button) => !button.hidden);
+  elements.signUpButton.hidden = Boolean(currentUser) || isGuest;
+  elements.signUpConsent.hidden = elements.signUpButton.hidden;
+  const canSignIn = [...elements.loginButtons].some((button) => !button.hidden);
   elements.guestSignInButton.hidden = !canSignIn;
+  updateAuthConsentControls();
   elements.guestSignInHint.hidden = !canSignIn;
   elements.retryButton.hidden = (!currentUser && !isGuest) || isReady;
 }
@@ -361,6 +633,24 @@ function getAccountLoadErrorMessage(error) {
   return `データを読み込めませんでした。通信状態を確認し、再読み込みしてください。${errorCode}`;
 }
 
+function getGoogleSignInErrorMessage(error) {
+  const messages = {
+    "auth/unauthorized-domain": "このサイトのドメインがFirebase Authenticationで許可されていません。Firebase ConsoleのAuthentication → Settings → Authorized domainsに現在のドメインを追加してください。",
+    "auth/operation-not-allowed": "Firebase ConsoleでAuthenticationのGoogleログインを有効にしてください。",
+    "auth/popup-blocked": "ブラウザがログイン用ポップアップをブロックしました。ポップアップを許可して再試行してください。",
+    "auth/popup-closed-by-user": "ログイン画面が閉じられました。もう一度お試しください。",
+    "auth/cancelled-popup-request": "別のログイン画面が開かれたため、この操作はキャンセルされました。",
+    "auth/network-request-failed": "Firebaseに接続できません。通信状態や広告・トラッキング防止機能を確認してください。",
+    "auth/invalid-api-key": "FirebaseのWeb APIキーが無効です。firebase-config.jsとGoogle CloudのAPIキー設定を確認してください。",
+    "auth/invalid-credential": "Google認証情報を確認できませんでした。Firebase ConsoleのGoogleログイン設定とOAuth設定を確認してください。",
+    "auth/unauthorized-continue-uri": "ログイン後の遷移先ドメインが許可されていません。Firebase Authenticationの承認済みドメインを確認してください。",
+    "auth/too-many-requests": "試行回数が多すぎます。しばらく待ってから再試行してください。",
+  };
+  const code = typeof error?.code === "string" ? error.code : "";
+  const detail = code ? ` (${code})` : "";
+  return `${messages[code] || "Googleログインに失敗しました。Firebaseの設定とブラウザのコンソールを確認してください。"}${detail}`;
+}
+
 async function loadUserState(user) {
   const generation = ++authLoadGeneration;
   let loadStage = "Firestoreのドキュメント参照を作成";
@@ -378,10 +668,22 @@ async function loadUserState(user) {
       ? readLocalState(GUEST_STORAGE_KEY)
       : null;
     const stateRef = firestoreApi.doc(firestoreDb, "users", user.uid, "planner", "state");
-    loadStage = "Firestoreからユーザーデータを取得";
-    const remoteSnapshot = await firestoreApi.getDoc(stateRef);
-    loadStage = "Firestoreの日別勉強記録を取得";
-    const recordSnapshot = await firestoreApi.getDocs(firestoreApi.collection(stateRef, "studyLogs"));
+    loadStage = "ユーザー情報とFirestoreデータを並列取得";
+    const [, remoteSnapshot, recordSnapshot] = await Promise.all([
+      firestoreApi.setDoc(
+        firestoreApi.doc(firestoreDb, "userDirectory", user.uid),
+        {
+          registered: true,
+          email: user.email || "",
+          displayName: user.displayName || "",
+          lastSeenAt: firestoreApi.serverTimestamp(),
+          updatedAt: firestoreApi.serverTimestamp(),
+        },
+        { merge: true },
+      ),
+      firestoreApi.getDoc(stateRef),
+      firestoreApi.getDocs(firestoreApi.collection(stateRef, "studyLogs")),
+    ]);
     if (generation !== authLoadGeneration) return;
     const remoteStudyRecords = new Map(recordSnapshot.docs.map((recordDoc) => [recordDoc.id, recordDoc.data()]));
     cloudStudyRecordsByUser.set(user.uid, remoteStudyRecords);
@@ -476,18 +778,55 @@ async function loadUserState(user) {
     return;
   }
   if (generation !== authLoadGeneration) return;
-  setLoader("done");
+  setLoader("hidden");
   elements.retryButton.hidden = true;
-  setAuthMessage("読み込みが完了しました。");
-  await new Promise((resolve) => setTimeout(resolve, 900));
-  // 待っている間にログアウトなどがあれば中止する
-  if (generation !== authLoadGeneration) return;
   setAuthenticatedView(true);
   setAuthMessage("同期済み");
   const schedulesMoved = moveDueSchedulesToPools();
   const pastTasksCompleted = completeAchievedPastTasks();
   if (schedulesMoved || taskProgressReconciled || pastTasksCompleted) saveState();
   else render();
+}
+
+function handleAuthStateChange(user) {
+  if (user?.uid === rejectedGoogleAuthUserId) return;
+  if (!user) rejectedGoogleAuthUserId = "";
+  if (user) {
+    initializeAnnouncements(user);
+    void initializeSystemConfigAccess(user);
+    loadUserState(user);
+    return;
+  }
+
+  initializeAnnouncements(null);
+  announcementsUnsubscribe?.();
+  announcementsUnsubscribe = null;
+  announcementsGeneration += 1;
+  announcements = [];
+  readAnnouncementIds = new Set();
+  expandedAnnouncementIds = new Set();
+  announcementsLoading = false;
+  announcementLoadError = "";
+  renderAnnouncements();
+  systemConfigUnsubscribe?.();
+  systemConfigUnsubscribe = null;
+  systemMaintenanceEnabled = false;
+  systemMaintenanceMessage = "";
+  currentUserIsAdmin = false;
+  if (isGuest) return;
+  setLoader("hidden");
+  authLoadGeneration += 1;
+  currentUser = null;
+  isGuest = false;
+  firestoreStateRef = null;
+  cloudStudyRecordsByUser.clear();
+  state = emptyState();
+  legacyDataPendingMigration = false;
+  elements.calendarView.hidden = true;
+  elements.announcementsView.hidden = true;
+  setAuthenticatedView(false);
+  setAuthMessage(`Googleアカウントでログインしてください。
+新規登録には利用規約とプライバシーポリシーへの同意が必要です。`);
 }
 
 async function initializeAuth() {
@@ -508,27 +847,15 @@ async function initializeAuth() {
       experimentalAutoDetectLongPolling: true,
     });
     firestoreApi = dbApi;
-    elements.signInButtons.forEach((button) => { button.disabled = false; });
-    setAuthMessage(`Googleアカウントでログインしてください。
-初回利用時は自動で新規登録されます。ゲスト利用もできます。`);
+    updateAuthConsentControls();
+    setAuthMessage(`既存のGoogleアカウントでログインしてください。
+新規登録には利用規約とプライバシーポリシーへの同意が必要です。ゲスト利用もできます。`);
     authApi.onAuthStateChanged(firebaseAuth, (user) => {
-      if (user) {
-        loadUserState(user);
-      } else {
-        if (isGuest) return;
-        setLoader("hidden");
-        authLoadGeneration += 1;
-        currentUser = null;
-        isGuest = false;
-        firestoreStateRef = null;
-        cloudStudyRecordsByUser.clear();
-        state = emptyState();
-        legacyDataPendingMigration = false;
-        elements.calendarView.hidden = true;
-        setAuthenticatedView(false);
-        setAuthMessage(`Googleアカウントでログインしてください。
-初回利用時は自動で新規登録されます。ゲスト利用もできます。`);
+      if (googleAuthAttemptInProgress && user) {
+        deferredGoogleAuthUser = user;
+        return;
       }
+      handleAuthStateChange(user);
     });
   } catch (error) {
     console.error("Firebaseを初期化できませんでした。", error);
@@ -536,31 +863,115 @@ async function initializeAuth() {
   }
 }
 
-elements.signInButtons.forEach((button) => {
-  button.addEventListener("click", async () => {
-    if (!firebaseAuth || !firebaseAuthApi) return;
-    elements.signInButtons.forEach((signInButton) => { signInButton.disabled = true; });
-    setAuthMessage("Googleアカウントでログインまたは新規登録しています。");
-    try {
-      await firebaseAuthApi.signInWithPopup(firebaseAuth, new firebaseAuthApi.GoogleAuthProvider());
-    } catch (error) {
-      console.error("Googleログインに失敗しました。", error);
-      setAuthMessage("Googleログインに失敗しました。もう一度お試しください。", true);
-    } finally {
-      elements.signInButtons.forEach((signInButton) => {
-        signInButton.disabled = !firebaseAuth || Boolean(currentUser);
-      });
+async function rejectGoogleAuthResult(user, { removeAccount, message }) {
+  googleAuthAttemptInProgress = false;
+  deferredGoogleAuthUser = null;
+  rejectedGoogleAuthUserId = user.uid;
+  try {
+    if (removeAccount) {
+      await firebaseAuthApi.deleteUser(user);
+    } else {
+      await firebaseAuthApi.signOut(firebaseAuth);
     }
-  });
+    setAuthMessage(message);
+  } catch (error) {
+    console.error("Google認証の後処理に失敗しました。", error);
+    if (firebaseAuth.currentUser?.uid === user.uid) {
+      try {
+        await firebaseAuthApi.signOut(firebaseAuth);
+      } catch (signOutError) {
+        console.error("Googleアカウントからログアウトできませんでした。", signOutError);
+      }
+    }
+    const remainsSignedIn = firebaseAuth.currentUser?.uid === user.uid;
+    setAuthMessage(
+      `${message} ${remainsSignedIn
+        ? "アカウントの削除またはログアウトを完了できませんでした。再読み込みして状態を確認してください。"
+        : "アカウントを削除できなかったため、ログアウトしました。必要であれば新規登録からやり直してください。"}`,
+      true,
+    );
+  }
+}
+
+async function authenticateWithGoogle(action) {
+  if (!firebaseAuth || !firebaseAuthApi || authSignInInProgress || firebaseAuth.currentUser) return;
+  const isSignUp = action === "sign-up";
+  if (isSignUp
+    && (!elements.termsConsentCheckbox.checked || !elements.privacyConsentCheckbox.checked)) return;
+
+  authSignInInProgress = true;
+  googleAuthAttemptInProgress = true;
+  deferredGoogleAuthUser = null;
+  updateAuthConsentControls();
+  setAuthMessage(isSignUp
+    ? "Googleアカウントで新規登録しています。"
+    : "Googleアカウントでログインしています。");
+  try {
+    const result = await firebaseAuthApi.signInWithPopup(
+      firebaseAuth,
+      new firebaseAuthApi.GoogleAuthProvider(),
+    );
+    const additionalUserInfo = firebaseAuthApi.getAdditionalUserInfo(result);
+    if (!additionalUserInfo) {
+      await rejectGoogleAuthResult(result.user, {
+        removeAccount: false,
+        message: "Googleアカウントの登録状態を確認できないため、認証を完了できませんでした。",
+      });
+      return;
+    }
+    if (!isSignUp && additionalUserInfo.isNewUser) {
+      await rejectGoogleAuthResult(result.user, {
+        removeAccount: true,
+        message: "このGoogleアカウントは未登録です。利用規約とプライバシーポリシーに同意して、新規登録からお進みください。",
+      });
+      return;
+    }
+    if (isSignUp && !additionalUserInfo.isNewUser) {
+      await rejectGoogleAuthResult(result.user, {
+        removeAccount: false,
+        message: "このGoogleアカウントは登録済みです。ログインボタンからお進みください。",
+      });
+      return;
+    }
+
+    googleAuthAttemptInProgress = false;
+    const deferredUser = deferredGoogleAuthUser;
+    deferredGoogleAuthUser = null;
+    if (deferredUser?.uid === result.user.uid) handleAuthStateChange(deferredUser);
+  } catch (error) {
+    const authenticatedUser = deferredGoogleAuthUser || firebaseAuth.currentUser;
+    googleAuthAttemptInProgress = false;
+    deferredGoogleAuthUser = null;
+    if (authenticatedUser) {
+      rejectedGoogleAuthUserId = authenticatedUser.uid;
+      try {
+        await firebaseAuthApi.signOut(firebaseAuth);
+      } catch (signOutError) {
+        console.error("Googleアカウントからログアウトできませんでした。", signOutError);
+      }
+    }
+    console.error("Google認証に失敗しました。", error);
+    setAuthMessage(getGoogleSignInErrorMessage(error), true);
+  } finally {
+    authSignInInProgress = false;
+    updateAuthConsentControls();
+  }
+}
+
+elements.loginButtons.forEach((button) => {
+  button.addEventListener("click", () => authenticateWithGoogle("login"));
 });
+elements.signUpButton.addEventListener("click", () => authenticateWithGoogle("sign-up"));
 
 elements.guestSignInButton.addEventListener("click", () => {
+  if (!elements.termsConsentCheckbox.checked) return;
   try {
     state = readLocalState(GUEST_STORAGE_KEY) || emptyState();
     currentUser = null;
     firestoreStateRef = null;
     isGuest = true;
     guestWarningDismissed = false;
+    initializeAnnouncements(null);
     setAuthenticatedView(true);
     setAuthMessage("ゲスト利用中・このブラウザに保存");
     const schedulesMoved = moveDueSchedulesToPools();
@@ -580,14 +991,19 @@ async function connectGuestToGoogle(statusElement) {
   }
   elements.connectGoogleButton.disabled = true;
   elements.guestWarningSignInButton.disabled = true;
-  statusElement.textContent = "Googleアカウントに接続しています。";
   try {
+    const hasAcceptedPrivacy = await requestGuestPrivacyConsent();
+    if (!hasAcceptedPrivacy) {
+      statusElement.textContent = "プライバシーポリシーへの同意が確認できないため、連携を中止しました。";
+      return;
+    }
+    statusElement.textContent = "Googleアカウントに接続しています。";
     localStorage.setItem(GUEST_STORAGE_KEY, JSON.stringify(state));
     localStorage.setItem(GUEST_MIGRATION_KEY, "true");
     await firebaseAuthApi.signInWithPopup(firebaseAuth, new firebaseAuthApi.GoogleAuthProvider());
   } catch (error) {
     console.error("Googleアカウントとの連携に失敗しました。", error);
-    statusElement.textContent = "Google連携に失敗しました。ゲストデータはこのブラウザに保存されています。もう一度お試しください。";
+    statusElement.textContent = `${getGoogleSignInErrorMessage(error)} ゲストデータはこのブラウザに保存されています。`;
   } finally {
     elements.connectGoogleButton.disabled = false;
     elements.guestWarningSignInButton.disabled = false;
@@ -764,7 +1180,8 @@ function render() {
 }
 
 function formatDuration(seconds) {
-  const total = Math.max(0, Math.floor(seconds));
+  const numericSeconds = Number(seconds);
+  const total = Number.isFinite(numericSeconds) ? Math.max(0, Math.floor(numericSeconds)) : 0;
   const hours = String(Math.floor(total / 3600)).padStart(2, "0");
   const minutes = String(Math.floor((total % 3600) / 60)).padStart(2, "0");
   const remainingSeconds = String(total % 60).padStart(2, "0");
@@ -828,11 +1245,7 @@ function studyHeatLevel(seconds) {
 }
 
 function formatCalendarDuration(seconds) {
-  const totalMinutes = Math.floor(seconds / 60);
-  if (totalMinutes < 60) return `${totalMinutes}分`;
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  return `${hours}h${String(minutes).padStart(2, "0")}m`;
+  return formatDuration(Math.floor(seconds / 60) * 60);
 }
 
 function renderRecordingClock() {
@@ -889,6 +1302,7 @@ function openSettingsView() {
   elements.dashboard.hidden = true;
   elements.calendarView.hidden = true;
   elements.recordingView.hidden = true;
+  elements.announcementsView.hidden = true;
   elements.settingsView.hidden = false;
   document.body.classList.remove("recording-fullscreen");
   window.scrollTo({ top: 0 });
@@ -898,7 +1312,20 @@ function openSettingsHome() {
   elements.settingsView.hidden = true;
   elements.calendarView.hidden = true;
   elements.recordingView.hidden = true;
+  elements.announcementsView.hidden = true;
   elements.dashboard.hidden = !elements.authScreen.hidden;
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function openAnnouncementsView() {
+  closeMenuDialog();
+  renderAnnouncements();
+  elements.dashboard.hidden = true;
+  elements.calendarView.hidden = true;
+  elements.recordingView.hidden = true;
+  elements.settingsView.hidden = true;
+  elements.announcementsView.hidden = false;
+  document.body.classList.remove("recording-fullscreen");
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -908,6 +1335,7 @@ function openRecordingView() {
   elements.dashboard.hidden = true;
   elements.calendarView.hidden = true;
   elements.settingsView.hidden = true;
+  elements.announcementsView.hidden = true;
   elements.recordingView.hidden = false;
   document.body.classList.add("recording-fullscreen");
   renderRecording();
@@ -1024,6 +1452,35 @@ function exportBackup() {
     status.textContent = "バックアップを書き出せませんでした。もう一度お試しください。";
   }
 }
+
+async function importBackup(file) {
+  const status = document.querySelector("[data-backup-status]");
+  try {
+    const backup = JSON.parse(await file.text());
+    const restoredState = restoreBackup(backup, createId);
+    if (!window.confirm("現在の計画と学習記録を、このバックアップの内容で置き換えます。この操作は取り消せません。続行しますか？")) return;
+
+    const previousState = state;
+    state = restoredState;
+    if (!saveState()) {
+      state = previousState;
+      render();
+      status.textContent = "バックアップを保存できませんでした。";
+      return;
+    }
+    status.textContent = "バックアップを読み込みました。データを保存・同期しています。";
+  } catch (error) {
+    console.error("バックアップを読み込めませんでした。", error);
+    status.textContent = "バックアップを読み込めませんでした。JSONファイルと形式を確認してください。";
+  }
+}
+
+document.querySelector("[data-backup-file]").addEventListener("change", (event) => {
+  const input = event.currentTarget;
+  const file = input.files[0];
+  input.value = "";
+  if (file) void importBackup(file);
+});
 
 function updateSettingsSubjectMoveButtons() {
   // 並べ替えはドラッグで行う
@@ -2008,6 +2465,9 @@ function openDialog(dialog) {
     if (dialog === elements.goalDialog) delete form.dataset.deadlineAutoFilled;
   }
   if (form) showError(form, "");
+  if (dialog === elements.contactDialog) {
+    dialog.querySelector("[data-contact-status]").textContent = "";
+  }
   if (dialog === elements.completeDialog) {
     document.querySelector("#task-record-inputs").hidden = false;
     document.querySelector("#task-record-actions").hidden = false;
@@ -2027,6 +2487,7 @@ function openDialog(dialog) {
         const status = task.completed ? "完了" : "未完了";
         return `<option value="${escapeHtml(task.id)}">${escapeHtml(`${date} ・ ${subject} ・ ${title} ・ ${status}`)}</option>`;
       }).join("")}`;
+    form.elements.hours.value = "0";
     form.elements.minutes.value = "0";
     form.elements.amount.value = "0";
     document.querySelector("#study-log-date").textContent = `${formatDate(selectedCalendarDate, { year: "numeric", month: "long", day: "numeric" })}の記録`;
@@ -2099,6 +2560,7 @@ document.addEventListener("click", (event) => {
     elements.calendarView.hidden = true;
     elements.recordingView.hidden = true;
     elements.settingsView.hidden = true;
+    elements.announcementsView.hidden = true;
     document.body.classList.remove("recording-fullscreen");
     elements.dashboard.hidden = !elements.authScreen.hidden;
     miniCalendarSelectedDate = "";
@@ -2118,6 +2580,27 @@ document.addEventListener("click", (event) => {
     openSettingsView();
     return;
   }
+  if (event.target.closest("[data-menu-announcements]")) {
+    openAnnouncementsView();
+    return;
+  }
+  const announcementToggle = event.target.closest("[data-toggle-announcement]");
+  if (announcementToggle) {
+    const announcementId = announcementToggle.dataset.toggleAnnouncement;
+    if (expandedAnnouncementIds.has(announcementId)) expandedAnnouncementIds.delete(announcementId);
+    else {
+      expandedAnnouncementIds.add(announcementId);
+      void markAnnouncementRead(announcementId);
+    }
+    renderAnnouncements();
+    return;
+  }
+  if (event.target.closest("[data-announcements-home]")) {
+    elements.announcementsView.hidden = true;
+    elements.dashboard.hidden = !elements.authScreen.hidden;
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    return;
+  }
   if (event.target.closest("[data-settings-home]")) {
     openSettingsHome();
     return;
@@ -2126,10 +2609,15 @@ document.addEventListener("click", (event) => {
     exportBackup();
     return;
   }
+  if (event.target.closest("[data-import-backup]")) {
+    document.querySelector("[data-backup-file]").click();
+    return;
+  }
   if (event.target.closest("[data-record-home]")) {
     selectingRecordingTask = false;
     elements.recordingView.hidden = true;
     elements.settingsView.hidden = true;
+    elements.announcementsView.hidden = true;
     document.body.classList.remove("recording-fullscreen");
     elements.dashboard.hidden = false;
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -2174,6 +2662,7 @@ document.addEventListener("click", (event) => {
     const recordedToday = getTaskStudyRecordOnDate(task, today).amount;
     form.elements.actual.value = isTaskCompletedOnDate(task, today) ? 0 : 0;
     form.elements.memo.value = task.memo || "";
+    form.elements.hours.value = "0";
     form.elements.minutes.value = "0";
     document.querySelector("#task-record-minutes-field").hidden = true;
     const pool = state.pools.find((item) => item.id === task.poolId);
@@ -2209,6 +2698,7 @@ document.addEventListener("click", (event) => {
     elements.dashboard.hidden = true;
     elements.recordingView.hidden = true;
     elements.settingsView.hidden = true;
+    elements.announcementsView.hidden = true;
     document.body.classList.remove("recording-fullscreen");
     elements.calendarView.hidden = false;
     window.scrollTo({ top: 0 });
@@ -2219,6 +2709,7 @@ document.addEventListener("click", (event) => {
     elements.calendarView.hidden = true;
     elements.recordingView.hidden = true;
     elements.settingsView.hidden = true;
+    elements.announcementsView.hidden = true;
     document.body.classList.remove("recording-fullscreen");
     elements.dashboard.hidden = false;
     miniCalendarSelectedDate = "";
@@ -2230,6 +2721,7 @@ document.addEventListener("click", (event) => {
     elements.calendarView.hidden = true;
     elements.recordingView.hidden = true;
     elements.settingsView.hidden = true;
+    elements.announcementsView.hidden = true;
     document.body.classList.remove("recording-fullscreen");
     elements.dashboard.hidden = false;
     miniCalendarSelectedDate = "";
@@ -2244,6 +2736,7 @@ document.addEventListener("click", (event) => {
     elements.dashboard.hidden = true;
     elements.recordingView.hidden = true;
     elements.settingsView.hidden = true;
+    elements.announcementsView.hidden = true;
     document.body.classList.remove("recording-fullscreen");
     elements.calendarView.hidden = false;
     window.scrollTo({ top: 0 });
@@ -2335,7 +2828,7 @@ document.addEventListener("click", (event) => {
   const openButton = event.target.closest("[data-open-dialog]");
   if (openButton) {
     const dialog = document.getElementById(openButton.dataset.openDialog);
-    if (dialog === elements.settingsDialog && elements.menuDialog.open) elements.menuDialog.close();
+    if (elements.menuDialog.open) elements.menuDialog.close();
     openDialog(dialog);
     return;
   }
@@ -2644,6 +3137,7 @@ document.addEventListener("click", (event) => {
     const recordedToday = task.dailyTodo ? getTaskStudyRecordOnDate(task, today).amount : task.actual || 0;
     form.elements.actual.value = 0;
     form.elements.memo.value = task.memo || "";
+    form.elements.hours.value = "0";
     form.elements.minutes.value = "0";
     document.querySelector("#task-record-minutes-field").hidden = false;
     document.querySelector("#complete-task-title").textContent = `${task.title} — 実施量と勉強時間を記録`;
@@ -2724,6 +3218,43 @@ document.querySelector("#study-log-form").elements.taskId.addEventListener("chan
   document.querySelector("#study-log-unit").textContent = unit
     ? `実施量の単位: ${unit}`
     : "タスクの単位に合わせて入力してください。";
+});
+
+document.querySelector("#contact-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  if (!form.reportValidity()) return;
+  const submitButton = form.querySelector('[type="submit"]');
+  const category = form.elements.category.value;
+  const message = form.elements.message.value.trim();
+  if (!currentUser || !firestoreApi || !firestoreDb) {
+    showError(form, "ログイン状態を確認できません。再読み込みしてから、もう一度お試しください。");
+    return;
+  }
+  if (!["bug", "feature", "other"].includes(category) || !message) {
+    showError(form, "ジャンルとお問い合わせ内容を入力してください。");
+    return;
+  }
+
+  submitButton.disabled = true;
+  showError(form, "");
+  try {
+    await firestoreApi.addDoc(firestoreApi.collection(firestoreDb, "inquiries"), {
+      category,
+      message,
+      createdAt: firestoreApi.serverTimestamp(),
+    });
+    form.reset();
+    form.querySelector("[data-contact-status]").textContent = "お問い合わせを送信しました。ご連絡ありがとうございます。";
+  } catch (error) {
+    console.error("お問い合わせを送信できませんでした。", error);
+    const detail = error?.code === "permission-denied"
+      ? "Firestoreの最新ルールが適用されているか確認してください。"
+      : "通信状態を確認して、もう一度お試しください。";
+    showError(form, `送信に失敗しました。${detail}`);
+  } finally {
+    submitButton.disabled = false;
+  }
 });
 
 document.querySelector("#settings-form").addEventListener("submit", (event) => {
@@ -3057,12 +3588,14 @@ document.querySelector("#complete-form").addEventListener("submit", (event) => {
   const task = state.tasks.find((item) => item.id === form.elements.taskId.value);
   const pool = task && state.pools.find((item) => item.id === task.poolId);
   const actual = Number(form.elements.actual.value);
+  const hours = Number(form.elements.hours.value);
   const minutes = Number(form.elements.minutes.value);
+  const studySeconds = getDurationSeconds(hours, minutes);
   const endingStudy = task && recordingEndTaskId === task.id;
   const completedToday = task && isTaskCompletedOnDate(task, today);
   if (!task || (completedToday && !endingStudy) || !Number.isSafeInteger(actual) || actual < 0
-    || !Number.isSafeInteger(minutes) || minutes < 0) {
-    showError(form, "実績量と勉強時間を0以上の整数で入力してください。");
+    || studySeconds === null) {
+    showError(form, "実績量は0以上の整数、勉強時間は0以上の時間と0〜59分で入力してください。");
     return;
   }
   task.memo = form.elements.memo.value.trim();
@@ -3072,7 +3605,7 @@ document.querySelector("#complete-form").addEventListener("submit", (event) => {
       task.studyLogs ||= [];
       task.studyLogs.push({ date: today, seconds: 0, amount: actual });
     }
-    if (minutes > 0 && endingStudy) addTaskStudyMinutes(task, minutes);
+    if (studySeconds > 0 && endingStudy) addTaskStudyTime(task, studySeconds);
     recordingEndTaskId = null;
     saveStateAndClose(elements.completeDialog, form);
     return;
@@ -3080,13 +3613,13 @@ document.querySelector("#complete-form").addEventListener("submit", (event) => {
   if (task.dailyTodo) {
     task.memo = form.elements.memo.value.trim();
     commitTaskRecord(task.id, actual, false);
-    if (minutes > 0) addTaskStudyMinutes(task, minutes);
+    if (studySeconds > 0) addTaskStudyTime(task, studySeconds);
     recordingEndTaskId = null;
     saveStateAndClose(elements.completeDialog, form);
     return;
   }
   commitTaskRecord(task.id, actual, true);
-  if (minutes > 0) addTaskStudyMinutes(task, minutes);
+  if (studySeconds > 0) addTaskStudyTime(task, studySeconds);
   recordingEndTaskId = null;
   saveStateAndClose(elements.completeDialog, form);
 });
@@ -3096,12 +3629,12 @@ document.querySelector("#study-log-form").addEventListener("submit", (event) => 
   const form = event.currentTarget;
   if (!form.reportValidity()) return;
   const task = state.tasks.find((item) => item.id === form.elements.taskId.value);
+  const hours = Number(form.elements.hours.value);
   const minutes = Number(form.elements.minutes.value);
   const amount = Number(form.elements.amount.value);
-  const seconds = minutes * 60;
-  if (!task || !Number.isSafeInteger(minutes) || minutes < 0
-    || !Number.isSafeInteger(seconds) || !Number.isSafeInteger(amount) || amount < 0
-    || (minutes === 0 && amount === 0)) {
+  const seconds = getDurationSeconds(hours, minutes);
+  if (!task || seconds === null || !Number.isSafeInteger(amount) || amount < 0
+    || (seconds === 0 && amount === 0)) {
     showError(form, "タスクを選択し、勉強時間または実施量を1以上入力してください。");
     return;
   }
@@ -3165,11 +3698,11 @@ function commitTaskRecord(taskId, amount, complete) {
   }
 }
 
-function addTaskStudyMinutes(task, minutes) {
+function addTaskStudyTime(task, seconds) {
   task.studyLogs ||= [];
   task.studyLogs.push({
     date: task.dailyTodo ? today : task.date,
-    seconds: minutes * 60,
+    seconds,
     amount: 0,
   });
 }
@@ -3340,16 +3873,7 @@ function formatDetailDateRange(start, end) {
 }
 
 function formatDetailDuration(seconds) {
-  const total = Math.max(0, Math.floor(Number(seconds) || 0));
-  if (!total) return "0分";
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const remainingSeconds = total % 60;
-  return [
-    hours ? `${hours}時間` : "",
-    minutes ? `${minutes}分` : "",
-    remainingSeconds ? `${remainingSeconds}秒` : "",
-  ].filter(Boolean).join("");
+  return formatDuration(seconds);
 }
 
 function openTaskDetails(task) {
@@ -3700,10 +4224,13 @@ recordEditDialog.innerHTML = `
     </div>
     <p class="modal-description" data-record-edit-title></p>
     <div class="form-row">
-      <label>勉強時間（分）<input name="minutes" type="number" min="0" step="1" inputmode="numeric" required></label>
-      <label>秒<input name="seconds" type="number" min="0" max="59" step="1" inputmode="numeric" required></label>
+      <label>勉強時間（時）<input name="hours" type="number" min="0" step="1" inputmode="numeric" required></label>
+      <label>勉強時間（分）<input name="minutes" type="number" min="0" max="59" step="1" inputmode="numeric" required></label>
     </div>
-    <label><span data-record-edit-unit>実施量</span><input name="amount" type="number" min="0" step="1" inputmode="numeric" required></label>
+    <div class="form-row">
+      <label>秒<input name="seconds" type="number" min="0" max="59" step="1" inputmode="numeric" required></label>
+      <label><span data-record-edit-unit>実施量</span><input name="amount" type="number" min="0" step="1" inputmode="numeric" required></label>
+    </div>
     <p class="form-error" role="alert"></p>
     <div class="modal-actions">
       <button class="button button-quiet" type="button" data-close-dialog>キャンセル</button>
@@ -3748,7 +4275,8 @@ document.addEventListener("click", (event) => {
   const pool = state.pools.find((item) => item.id === task.poolId);
   const form = recordEditDialog.querySelector("form");
   editingRecord = { taskId, date };
-  form.elements.minutes.value = Math.floor(seconds / 60);
+  form.elements.hours.value = Math.floor(seconds / 3600);
+  form.elements.minutes.value = Math.floor((seconds % 3600) / 60);
   form.elements.seconds.value = seconds % 60;
   form.elements.amount.value = amount;
   recordEditDialog.querySelector("[data-record-edit-title]").textContent =
@@ -3763,14 +4291,14 @@ recordEditDialog.querySelector("form").addEventListener("submit", (event) => {
   event.preventDefault();
   const form = event.currentTarget;
   if (!editingRecord) return;
-  const values = ["minutes", "seconds", "amount"].map((name) => (
+  const values = ["hours", "minutes", "seconds", "amount"].map((name) => (
     form.elements[name].value === "" ? NaN : Number(form.elements[name].value)
   ));
-  const [minutes, extraSeconds, newAmount] = values;
-  const newSeconds = minutes * 60 + extraSeconds;
+  const [hours, minutes, extraSeconds, newAmount] = values;
+  const newSeconds = getDurationSeconds(hours, minutes, extraSeconds);
   if (!values.every((value) => Number.isSafeInteger(value) && value >= 0)
-    || extraSeconds > 59 || !Number.isSafeInteger(newSeconds)) {
-    showError(form, "0以上の整数を入力してください（秒は0〜59）。");
+    || newSeconds === null) {
+    showError(form, "時間と実施量は0以上の整数、分と秒は0〜59で入力してください。");
     return;
   }
   if (newSeconds === 0 && newAmount === 0) {
