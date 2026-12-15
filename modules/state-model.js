@@ -39,7 +39,7 @@ export function emptyState() {
     pools: [],
     tasks: [],
     studyTimer: null,
-    settings: { subjects: [...DEFAULT_SUBJECTS], periodCount: DEFAULT_PERIOD_COUNT, weeklyTargetMinutes: 0, monthlyTargetMinutes: 0 },
+    settings: { subjects: [...DEFAULT_SUBJECTS], periodCount: DEFAULT_PERIOD_COUNT },
   };
 }
 
@@ -182,9 +182,17 @@ export function normalizeState(stored, createId) {
     event.alwaysShow = Boolean(event.alwaysShow);
     const pinnedAt = Number(event.pinnedAt);
     event.pinnedAt = Number.isSafeInteger(pinnedAt) && pinnedAt > 0 ? pinnedAt : 0;
+    event.start = typeof event.start === "string" && /^\d{4}-\d{2}-\d{2}$/.test(event.start) ? event.start : "";
+    event.end = typeof event.end === "string" && /^\d{4}-\d{2}-\d{2}$/.test(event.end) ? event.end : event.start;
   });
   goals.forEach((goal) => {
     goal.memo = typeof goal.memo === "string" ? goal.memo.slice(0, 2000) : "";
+    const total = Number(goal.total);
+    const laps = Number(goal.laps);
+    const completed = Number(goal.completed);
+    goal.total = Number.isSafeInteger(total) && total > 0 ? total : 0;
+    goal.laps = Number.isSafeInteger(laps) && laps > 0 ? laps : 1;
+    goal.completed = Number.isSafeInteger(completed) && completed >= 0 ? completed : 0;
   });
   const ungroupedGoals = goals.filter((goal) => !events.some((event) => event.id === goal.eventId));
   if (ungroupedGoals.length) {
@@ -207,13 +215,23 @@ export function normalizeState(stored, createId) {
       .slice(0, MAX_SUBJECTS)
     : [];
   const storedPeriodCount = Number(stored.settings?.periodCount);
-  const storedWeeklyTargetMinutes = Number(stored.settings?.weeklyTargetMinutes);
-  const storedMonthlyTargetMinutes = Number(stored.settings?.monthlyTargetMinutes);
   const tasks = Array.isArray(stored.tasks) ? stored.tasks : [];
   const pools = Array.isArray(stored.pools) ? stored.pools : [];
   const quizzes = Array.isArray(stored.quizzes) ? stored.quizzes : [];
   pools.forEach((pool) => {
     pool.memo = typeof pool.memo === "string" ? pool.memo.slice(0, 2000) : "";
+    const target = Number(pool.target);
+    const completed = Number(pool.completed);
+    pool.target = Number.isSafeInteger(target) && target > 0 ? target : 0;
+    pool.completed = Number.isSafeInteger(completed) && completed >= 0 ? completed : 0;
+    pool.start = typeof pool.start === "string" && /^\d{4}-\d{2}-\d{2}$/.test(pool.start) ? pool.start : "";
+    pool.end = typeof pool.end === "string" && /^\d{4}-\d{2}-\d{2}$/.test(pool.end) ? pool.end : pool.start;
+    pool.status = pool.status === "closed" ? "closed" : "active";
+  });
+  quizzes.forEach((quiz) => {
+    quiz.date = typeof quiz.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(quiz.date) ? quiz.date : "";
+    const period = Number(quiz.period);
+    quiz.period = Number.isSafeInteger(period) && period >= 1 ? period : null;
   });
   pools.forEach((pool) => {
     const goal = goals.find((item) => item.id === (pool.sourceGoalId || pool.goalId));
@@ -261,6 +279,21 @@ export function normalizeState(stored, createId) {
         && Number.isSafeInteger(Number(log.amount)) && Number(log.amount) >= 0
         && (Number(log.seconds) > 0 || Number(log.amount) > 0))
       .map((log) => ({ date: log.date, seconds: Number(log.seconds), amount: Number(log.amount) }));
+    if (!task.dailyTodo) {
+      const loggedAmount = task.studyLogs.reduce((total, log) => total + Number(log.amount || 0), 0);
+      const storedActual = Number(task.actual);
+      const legacyAmount = Number.isSafeInteger(storedActual) && storedActual >= loggedAmount
+        ? storedActual - loggedAmount
+        : 0;
+      if (legacyAmount > 0) {
+        task.studyLogs.push({ date: task.date, seconds: 0, amount: legacyAmount });
+      }
+    }
+    if (!task.dailyTodo) {
+      task.actual = task.studyLogs.reduce((total, log) => total + Number(log.amount || 0), 0);
+    } else if (!Number.isSafeInteger(Number(task.actual)) || Number(task.actual) < 0) {
+      task.actual = task.studyLogs.reduce((total, log) => total + Number(log.amount || 0), 0);
+    }
   });
   const storedTimer = stored.studyTimer;
   const studyTimer = storedTimer && typeof storedTimer.taskId === "string"
@@ -288,12 +321,6 @@ export function normalizeState(stored, createId) {
       periodCount: Number.isSafeInteger(storedPeriodCount) && storedPeriodCount >= 1 && storedPeriodCount <= MAX_PERIOD_COUNT
         ? storedPeriodCount
         : DEFAULT_PERIOD_COUNT,
-      weeklyTargetMinutes: Number.isSafeInteger(storedWeeklyTargetMinutes) && storedWeeklyTargetMinutes >= 0
-        ? storedWeeklyTargetMinutes
-        : 0,
-      monthlyTargetMinutes: Number.isSafeInteger(storedMonthlyTargetMinutes) && storedMonthlyTargetMinutes >= 0
-        ? storedMonthlyTargetMinutes
-        : 0,
     },
   };
 }

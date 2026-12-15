@@ -375,7 +375,6 @@
         </div>
         <section class="calendar-study-archive" aria-labelledby="calendar-archive-title">
           <h2 id="calendar-archive-title">アーカイブ・統計</h2>
-          <div id="calendar-study-targets" class="calendar-study-targets"></div>
           <div class="calendar-archive-layout">
             <section class="calendar-archive-total" aria-labelledby="calendar-archive-total-title">
               <h3 id="calendar-archive-total-title">合計学習時間</h3>
@@ -399,13 +398,9 @@
         </div>
         <form id="settings-form" class="settings-form">
           <label>1日の校時数
-            <input name="periodCount" type="number" min="1" max="12" step="1" required />
+            <input name="periodCount" type="number" min="1" max="20" step="1" required />
           </label>
           <p class="form-hint">小テストを登録するときに選択できる校時の数です。</p>
-          <div class="form-row">
-            <label>週間の勉強目標（分）<input name="weeklyTargetMinutes" type="number" min="0" step="5" value="0" /></label>
-            <label>月間の勉強目標（分）<input name="monthlyTargetMinutes" type="number" min="0" step="5" value="0" /></label>
-          </div>
           <div class="settings-subjects">
             <div>
               <p class="settings-label">科目</p>

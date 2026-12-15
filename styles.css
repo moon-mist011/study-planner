@@ -185,9 +185,9 @@ h2 { margin: 0; font-size: 18px; letter-spacing: -.35px; }
 .text-button:hover, .text-link:hover { text-decoration: underline; }
 .text-button:disabled { color: #b0b4b9; cursor: default; text-decoration: none; }
 .task-card { display: block; padding: 13px 15px; }
-.task-card-summary { display: flex; min-width: 0; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.task-card-summary { display: flex; min-width: 0; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 .task-remainder { flex: 0 0 auto; padding-top: 1px; text-align: right; }
-.task-main { flex: 1 1 auto; min-width: 0; }
+.task-main { flex: 1 1 100%; width: 100%; min-width: 0; }
 .task-lap-progress { width: 100%; max-width: none; margin-top: 8px; }
 .task-lap-meta { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 5px; color: #868b92; font-size: 10px; }
 .task-lap-meta strong { margin-left: auto; color: var(--blue-dark); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -195,11 +195,6 @@ h2 { margin: 0; font-size: 18px; letter-spacing: -.35px; }
 .task-minimum-meta { display: flex; justify-content: space-between; gap: 8px; color: #868b92; font-size: 10px; }
 .task-minimum-meta strong { color: var(--blue-dark); font-variant-numeric: tabular-nums; }
 .task-minimum-progress .progress-track { height: 5px; margin: 5px 0 0; }
-.calendar-study-targets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 12px 0; }
-.calendar-target-card { display: grid; gap: 6px; padding: 12px; border: 1px solid #e5e8ed; border-radius: 10px; background: #fff; }
-.calendar-target-card strong { color: #39404a; font-size: 12px; }
-.calendar-target-card span { color: #737982; font-size: 11px; }
-.calendar-target-card .progress-track { margin: 2px 0 0; }
 .task-detail { margin: 5px 0 0; color: #868b92; font-size: 10px; }
 .task-card-footer { display: flex; justify-content: flex-end; margin-top: 12px; padding-top: 10px; border-top: 1px solid #eff0f2; }
 .task-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }

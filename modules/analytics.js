@@ -135,7 +135,6 @@ export function initializeAnalytics({
   function renderAnalyticsComparison(records) {
     const today = getToday();
     const between = (start, end) => sumSeconds(records.filter((r) => r.date >= start && r.date <= end));
-    const settings = getState().settings || {};
     const weekStart = getWeekStart(today);
     const monthStart = `${today.slice(0, 8)}01`;
     const previousMonthEnd = shiftDate(monthStart, -1);
@@ -152,19 +151,11 @@ export function initializeAnalytics({
       <span>差 ${sign}${formatCalendarDuration(Math.abs(difference))}</span>
     </div>`;
     };
-    const targetCard = (title, seconds, targetMinutes) => {
-      if (!targetMinutes) return `<div class="analytics-card"><strong>${title}</strong><b>目標未設定</b><span>設定画面から目標を設定できます</span></div>`;
-      const percent = Math.round(seconds / 60 / targetMinutes * 100);
-      const capped = Math.min(100, percent);
-      return `<div class="analytics-card"><strong>${title}目標</strong><b>${percent}%</b><span>${formatCalendarDuration(seconds)} / ${targetMinutes}分</span><div class="progress-track"><div class="progress-fill" style="width:${capped}%"></div></div></div>`;
-    };
     const weekSeconds = between(weekStart, today);
     const monthSeconds = between(monthStart, today);
     return `<div class="analytics-grid">
     ${card("今週", weekSeconds, between(shiftDate(weekStart, -7), shiftDate(today, -7)))}
     ${card("今月", monthSeconds, between(previousMonthStart, previousMonthTo))}
-    ${targetCard("今週", weekSeconds, Number(settings.weeklyTargetMinutes || 0))}
-    ${targetCard("今月", monthSeconds, Number(settings.monthlyTargetMinutes || 0))}
   </div>`;
   }
 

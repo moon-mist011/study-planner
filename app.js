@@ -47,6 +47,7 @@ const GUEST_ACTIVE_KEY = "study-planner-guest-active-v1";
 const GUEST_CONSENT_VERSION_KEY = "study-planner-terms-consent-version-v1";
 const TERMS_VERSION = "2026-12-15";
 const AUTH_REDIRECT_PENDING_KEY = "study-planner-auth-redirect-pending-v1";
+const AUTH_REDIRECT_INTENT_KEY = "study-planner-auth-redirect-intent-v1";
 const FIREBASE_VERSION = "11.10.0";
 function svgIcon(paths) {
   return `<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${paths}</svg>`;
@@ -950,7 +951,7 @@ function handleAuthStateChange(user) {
     const guestWasActive = localStorage.getItem(GUEST_ACTIVE_KEY) === "true";
     const consentVersion = localStorage.getItem(GUEST_CONSENT_VERSION_KEY);
     const legacyGuestState = readLocalState(GUEST_STORAGE_KEY);
-    if (!guestWasActive && legacyGuestState) {
+    if (legacyGuestState && !consentVersion) {
       localStorage.setItem(GUEST_ACTIVE_KEY, "true");
       localStorage.setItem(GUEST_CONSENT_VERSION_KEY, TERMS_VERSION);
       state = legacyGuestState;
@@ -1030,9 +1031,51 @@ async function initializeAuth() {
       }
       handleAuthStateChange(user);
     });
-    void authApi.getRedirectResult(firebaseAuth).then((result) => {
+    void authApi.getRedirectResult(firebaseAuth).then(async (result) => {
       const pendingRedirect = sessionStorage.getItem(AUTH_REDIRECT_PENDING_KEY) === "true";
+      const intentJson = sessionStorage.getItem(AUTH_REDIRECT_INTENT_KEY);
       sessionStorage.removeItem(AUTH_REDIRECT_PENDING_KEY);
+      sessionStorage.removeItem(AUTH_REDIRECT_INTENT_KEY);
+      if (result) {
+        let intent = null;
+        try {
+          intent = intentJson ? JSON.parse(intentJson) : null;
+        } catch {
+          intent = null;
+        }
+        if (intent?.action === "sign-up"
+          && (!intent.termsAccepted || !intent.privacyAccepted)) {
+          await rejectGoogleAuthResult(result.user, {
+            removeAccount: false,
+            message: "利用規約とプライバシーポリシーへの同意が確認できなかったため、新規登録を中止しました。",
+          });
+          return;
+        }
+        if (intent?.action) {
+          const additionalUserInfo = authApi.getAdditionalUserInfo(result);
+          if (!additionalUserInfo) {
+            await rejectGoogleAuthResult(result.user, {
+              removeAccount: false,
+              message: "Googleアカウントの登録状態を確認できないため、認証を完了できませんでした。",
+            });
+            return;
+          }
+          if (intent.action === "login" && additionalUserInfo.isNewUser) {
+            await rejectGoogleAuthResult(result.user, {
+              removeAccount: true,
+              message: "このGoogleアカウントは未登録です。利用規約とプライバシーポリシーに同意して、新規登録からお進みください。",
+            });
+            return;
+          }
+          if (intent.action === "sign-up" && !additionalUserInfo.isNewUser) {
+            await rejectGoogleAuthResult(result.user, {
+              removeAccount: false,
+              message: "このGoogleアカウントは登録済みです。ログインボタンからお進みください。",
+            });
+            return;
+          }
+        }
+      }
       if (!result && pendingRedirect) {
         if (isGuest) showToast("Googleログインをキャンセルしました。ゲスト利用を続けます。");
         else showToast("Googleログイン画面からキャンセルしました。");
@@ -1126,6 +1169,23 @@ async function authenticateWithGoogle(action) {
     deferredGoogleAuthUser = null;
     if (deferredUser?.uid === result.user.uid) handleAuthStateChange(deferredUser);
   } catch (error) {
+    if (error?.code === "auth/popup-blocked") {
+      try {
+        sessionStorage.setItem(AUTH_REDIRECT_PENDING_KEY, "true");
+        sessionStorage.setItem(AUTH_REDIRECT_INTENT_KEY, JSON.stringify({
+          action,
+          termsAccepted: elements.termsConsentCheckbox.checked,
+          privacyAccepted: elements.privacyConsentCheckbox.checked,
+        }));
+        await firebaseAuthApi.signInWithRedirect(
+          firebaseAuth,
+          new firebaseAuthApi.GoogleAuthProvider(),
+        );
+        return;
+      } catch (redirectError) {
+        error = redirectError;
+      }
+    }
     const authenticatedUser = deferredGoogleAuthUser || firebaseAuth.currentUser;
     googleAuthAttemptInProgress = false;
     deferredGoogleAuthUser = null;
@@ -1585,14 +1645,7 @@ function openRecordingView() {
 
 function addRunningTimeToTask(timer, now = Date.now()) {
   if (!timer?.startedAt) return;
-  const task = state.tasks.find((item) => item.id === timer.taskId);
   const elapsed = Math.max(0, Math.floor((now - timer.startedAt) / 1000));
-  if (task?.dailyTodo) {
-    task.studyLogs ||= [];
-    task.studyLogs.push({ date: today, seconds: elapsed, amount: 0 });
-  } else if (task) {
-    task.studySeconds = (task.studySeconds || 0) + elapsed;
-  }
   timer.elapsedSeconds += elapsed;
   timer.startedAt = null;
 }
@@ -1660,8 +1713,6 @@ function settingsSubjectRow(subject = "", originalSubject = "") {
 function renderSettingsForm() {
   const form = elements.settingsDialog.querySelector("form");
   form.elements.periodCount.value = state.settings.periodCount;
-  form.elements.weeklyTargetMinutes.value = state.settings.weeklyTargetMinutes || 0;
-  form.elements.monthlyTargetMinutes.value = state.settings.monthlyTargetMinutes || 0;
   elements.settingsSubjects.innerHTML = state.settings.subjects
     .map((subject) => settingsSubjectRow(subject, subject))
     .join("");
@@ -2420,38 +2471,6 @@ function renderStudyArchive() {
     </li>`;
   }).join("");
 
-  const targetsElement = document.querySelector("#calendar-study-targets");
-  if (targetsElement) {
-    const weekStart = getWeekStart(today);
-    const monthStart = `${today.slice(0, 7)}-01`;
-    const weekSeconds = state.tasks.reduce((total, task) => {
-      return total + (task.studyLogs || [])
-        .filter((log) => log.date >= weekStart && log.date <= today)
-        .reduce((sum, log) => sum + Number(log.seconds || 0), 0)
-        + (task.date >= weekStart && task.date <= today ? Number(task.studySeconds || 0) : 0);
-    }, 0);
-    const monthSeconds = state.tasks.reduce((total, task) => {
-      return total + (task.studyLogs || [])
-        .filter((log) => log.date >= monthStart && log.date <= today)
-        .reduce((sum, log) => sum + Number(log.seconds || 0), 0)
-        + (task.date >= monthStart && task.date <= today ? Number(task.studySeconds || 0) : 0);
-    }, 0);
-    const targetCard = (title, seconds, targetMinutes) => {
-      if (!targetMinutes) {
-        return `<article class="calendar-target-card"><strong>${title}</strong><span>目標未設定</span></article>`;
-      }
-      const percent = Math.round(seconds / 60 / targetMinutes * 100);
-      const capped = Math.min(100, percent);
-      return `<article class="calendar-target-card">
-        <strong>${title}</strong>
-        <span>${formatDuration(seconds)} / ${targetMinutes}分（${percent}%）</span>
-        <div class="progress-track" role="progressbar" aria-label="${title}の達成率" aria-valuenow="${capped}" aria-valuemin="0" aria-valuemax="100"><div class="progress-fill" style="width:${capped}%"></div></div>
-      </article>`;
-    };
-    targetsElement.innerHTML = `
-      ${targetCard("今週の目標", weekSeconds, Number(state.settings.weeklyTargetMinutes || 0))}
-      ${targetCard("今月の目標", monthSeconds, Number(state.settings.monthlyTargetMinutes || 0))}`;
-  }
 }
 
 function renderCalendarAgenda() {
@@ -2505,16 +2524,12 @@ function renderCalendarAgendaItems(schedules, includeScope = false) {
 
 function getTaskStudyRecordOnDate(task, date) {
   const logs = task.studyLogs || [];
-  const amountFromLogs = logs.reduce((total, log) => total + log.amount, 0);
   const amountOnDate = logs
     .filter((log) => log.date === date)
     .reduce((total, log) => total + log.amount, 0);
-  const legacyAmount = task.date === date
-    ? Math.max(0, Number(task.actual || 0) - amountFromLogs)
-    : 0;
   return {
     seconds: getTaskStudySecondsOnDate(task, date),
-    amount: legacyAmount + amountOnDate,
+    amount: amountOnDate,
   };
 }
 
@@ -2773,8 +2788,8 @@ function deleteStudyRecord(taskId, date) {
       if (amountToRemove > 0) {
         task.actual = Math.max(0, Number(task.actual || 0) - amountToRemove);
         if (!task.dailyTodo) {
-          const todayAmount = getTaskStudyRecordOnDate(task, today).amount;
-          task.completed = isTaskMinimumAchieved(task, todayAmount);
+          const targetAmount = getTaskStudyRecordOnDate(task, date).amount;
+          task.completed = isTaskMinimumAchieved(task, targetAmount);
         }
         const pool = getTaskPool(task);
         if (pool) affectedPoolIds.add(pool.id);
@@ -3590,8 +3605,9 @@ document.addEventListener("click", (event) => {
       return;
     }
     if (!task.dailyTodo) {
-      const recordedToday = getTaskStudyRecordOnDate(task, today).amount;
-      if (recordedToday < Number(task.minimum || 0)) return;
+      const targetDate = task.date || today;
+      const recordedOnTargetDate = getTaskStudyRecordOnDate(task, targetDate).amount;
+      if (recordedOnTargetDate < Number(task.minimum || 0)) return;
     }
     task.completed = true;
     saveState();
@@ -3675,6 +3691,7 @@ document.querySelector("#contact-form").addEventListener("submit", async (event)
   showError(form, "");
   try {
     await firestoreApi.addDoc(firestoreApi.collection(firestoreDb, "inquiries"), {
+      uid: currentUser.uid,
       category,
       message,
       createdAt: firestoreApi.serverTimestamp(),
@@ -3699,12 +3716,8 @@ document.querySelector("#settings-form").addEventListener("submit", (event) => {
   const rows = [...elements.settingsSubjects.querySelectorAll(".settings-subject-row")];
   const subjects = rows.map((row) => row.querySelector('[name="subject"]').value.trim());
   const periodCount = Number(form.elements.periodCount.value);
-  const weeklyTargetMinutes = Number(form.elements.weeklyTargetMinutes.value);
-  const monthlyTargetMinutes = Number(form.elements.monthlyTargetMinutes.value);
   const uniqueSubjects = new Set(subjects.map((subject) => subject.toLocaleLowerCase()));
   if (!Number.isSafeInteger(periodCount) || periodCount < 1 || periodCount > MAX_PERIOD_COUNT
-    || !Number.isSafeInteger(weeklyTargetMinutes) || weeklyTargetMinutes < 0
-    || !Number.isSafeInteger(monthlyTargetMinutes) || monthlyTargetMinutes < 0
     || subjects.length < 1 || subjects.length > MAX_SUBJECTS
     || subjects.some((subject) => !subject || subject.length > MAX_SUBJECT_LENGTH)
     || uniqueSubjects.size !== subjects.length) {
@@ -3720,7 +3733,7 @@ document.querySelector("#settings-form").addEventListener("submit", (event) => {
     .map((row) => [row.dataset.originalSubject, row.querySelector('[name="subject"]').value.trim()]));
   const previousSettings = state.settings;
   const previousRecordSubjects = subjectRecords.map((record) => record.subject);
-  state.settings = { subjects, periodCount, weeklyTargetMinutes, monthlyTargetMinutes };
+  state.settings = { subjects, periodCount };
   subjectRecords.forEach((record) => {
     if (renamedSubjects.has(record.subject)) record.subject = renamedSubjects.get(record.subject);
   });
@@ -4050,15 +4063,15 @@ document.querySelector("#complete-form").addEventListener("submit", (event) => {
   task.memo = form.elements.memo.value.trim();
   if (completedToday) {
     addTaskActual(task, actual);
-    if (task.dailyTodo && actual > 0) {
+    if (actual > 0) {
       task.studyLogs ||= [];
-      task.studyLogs.push({ date: today, seconds: 0, amount: actual });
+      task.studyLogs.push({ date: task.date || today, seconds: 0, amount: actual });
     }
     if (!task.dailyTodo) {
-      const todayAmount = getTaskStudyRecordOnDate(task, today).amount;
-      task.completed = isTaskMinimumAchieved(task, todayAmount);
+      const targetAmount = getTaskStudyRecordOnDate(task, task.date || today).amount;
+      task.completed = isTaskMinimumAchieved(task, targetAmount);
     }
-    if (studySeconds > 0 && endingStudy) addTaskStudyTime(task, studySeconds);
+    if (studySeconds > 0) addTaskStudyTime(task, studySeconds);
     recordingEndTaskId = null;
     saveStateAndClose(elements.completeDialog, form);
     return;
@@ -4095,8 +4108,8 @@ document.querySelector("#study-log-form").addEventListener("submit", (event) => 
   task.studyLogs.push({ date: selectedCalendarDate, seconds, amount });
   if (amount > 0) addTaskActual(task, amount);
   if (!task.dailyTodo) {
-    const todayAmount = getTaskStudyRecordOnDate(task, today).amount;
-    task.completed = isTaskMinimumAchieved(task, todayAmount);
+    const targetAmount = getTaskStudyRecordOnDate(task, selectedCalendarDate).amount;
+    task.completed = isTaskMinimumAchieved(task, targetAmount);
   }
   saveStateAndClose(elements.studyLogDialog, form);
 });
@@ -4117,7 +4130,8 @@ function reconcileMinimumCompletions() {
   let changed = false;
   state.tasks.forEach((task) => {
     if (task.dailyTodo) return;
-    const todayAmount = getTaskStudyRecordOnDate(task, today).amount;
+    const targetDate = task.date || today;
+    const todayAmount = getTaskStudyRecordOnDate(task, targetDate).amount;
     const shouldBeCompleted = isTaskMinimumAchieved(task, todayAmount);
     if (task.completed !== shouldBeCompleted) {
       task.completed = shouldBeCompleted;
@@ -4160,14 +4174,13 @@ function commitTaskRecord(taskId, amount, complete) {
   const task = state.tasks.find((item) => item.id === taskId);
   if (!task || task.status === "closed") return;
   addTaskActual(task, amount);
-  if (task.dailyTodo) {
-    if (amount > 0) {
-      task.studyLogs ||= [];
-      task.studyLogs.push({ date: today, seconds: 0, amount });
-    }
-  } else {
-    const todayAmount = getTaskStudyRecordOnDate(task, today).amount;
-    task.completed = complete && isTaskMinimumAchieved(task, todayAmount);
+  if (amount > 0) {
+    task.studyLogs ||= [];
+    task.studyLogs.push({ date: task.date || today, seconds: 0, amount });
+  }
+  if (!task.dailyTodo) {
+    const targetAmount = getTaskStudyRecordOnDate(task, task.date || today).amount;
+    task.completed = complete && isTaskMinimumAchieved(task, targetAmount);
   }
 }
 
@@ -4648,6 +4661,18 @@ window.addEventListener("resize", () => {
   }
 }, { passive: true });
 
+window.addEventListener("pageshow", (event) => {
+  if (!event.persisted) return;
+  elements.connectGoogleButton.disabled = false;
+  elements.guestWarningSignInButton.disabled = false;
+  if (elements.connectGoogleStatus.textContent === "Googleアカウントに接続しています。") {
+    elements.connectGoogleStatus.textContent = "連携画面から戻りました。再度お試しください。";
+  }
+  if (elements.guestWarningStatus.textContent === "Googleアカウントに接続しています。") {
+    elements.guestWarningStatus.textContent = "連携画面から戻りました。ゲスト利用を続けられます。";
+  }
+});
+
 setAuthenticatedView(false);
 initializeAuth();
 scheduleEventRefresh();
@@ -4855,8 +4880,8 @@ recordEditDialog.querySelector("form").addEventListener("submit", (event) => {
     if (amount !== item.amount) {
       task.actual = Math.max(0, Number(task.actual || 0) - item.amount + amount);
       if (!task.dailyTodo) {
-        const todayAmount = getTaskStudyRecordOnDate(task, today).amount;
-        task.completed = isTaskMinimumAchieved(task, todayAmount);
+        const targetAmount = getTaskStudyRecordOnDate(task, date).amount;
+        task.completed = isTaskMinimumAchieved(task, targetAmount);
       }
       const pool = getTaskPool(task);
       if (pool) affectedPoolIds.add(pool.id);
@@ -5082,8 +5107,6 @@ function getSettingsSnapshot() {
   const form = elements.settingsDialog.querySelector("form");
   return JSON.stringify({
     periodCount: form.elements.periodCount.value,
-    weeklyTargetMinutes: form.elements.weeklyTargetMinutes.value,
-    monthlyTargetMinutes: form.elements.monthlyTargetMinutes.value,
     subjects: [...elements.settingsSubjects.querySelectorAll(".settings-subject-row")]
       .map((row) => [row.dataset.originalSubject, row.querySelector('[name="subject"]').value]),
   });

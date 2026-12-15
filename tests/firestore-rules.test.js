@@ -115,6 +115,33 @@ test("unauthenticated users cannot access planner data", async () => {
   await assertFails(setDoc(recordRef, { taskId: "task-1" }));
 });
 
+test("authenticated users can create their own inquiries", async () => {
+  const userFirestore = testEnvironment.authenticatedContext("user-1").firestore();
+  const ownInquiry = doc(userFirestore, "inquiries/inquiry-1");
+  await assertSucceeds(setDoc(ownInquiry, {
+    uid: "user-1",
+    category: "bug",
+    message: "お問い合わせ本文です。",
+    createdAt: Timestamp.now(),
+  }));
+  await assertFails(getDoc(ownInquiry));
+  await assertFails(setDoc(doc(userFirestore, "inquiries/inquiry-2"), {
+    uid: "user-2",
+    category: "other",
+    message: "本文",
+    createdAt: Timestamp.now(),
+  }));
+  await assertFails(setDoc(doc(testEnvironment.unauthenticatedContext().firestore(), "inquiries/inquiry-3"), {
+    uid: "guest",
+    category: "bug",
+    message: "本文",
+    createdAt: Timestamp.now(),
+  }));
+
+  const adminFirestore = testEnvironment.authenticatedContext("admin-user", { role: "admin" }).firestore();
+  await assertSucceeds(getDoc(doc(adminFirestore, "inquiries/inquiry-1")));
+});
+
 test("admins can send private notifications and recipient-bound emails", async () => {
   const adminFirestore = testEnvironment.authenticatedContext("admin-user", { role: "admin" }).firestore();
   const targetUid = "user-2";

@@ -8,7 +8,22 @@ service cloud.firestore {
 
     match /userDirectory/{userId} {
       allow read: if request.auth != null && (request.auth.uid == userId || isAdmin());
-      allow write: if request.auth != null && request.auth.uid == userId;
+      allow write: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['registered', 'email', 'displayName', 'lastSeenAt', 'updatedAt', 'studyCount', 'completedTaskCount', 'studySeconds'])
+        && (!('email' in request.resource.data.keys())
+          || (request.resource.data.email is string
+            && request.resource.data.email.size() <= 320
+            && request.auth.token.email == request.resource.data.email))
+        && (!('displayName' in request.resource.data.keys())
+          || (request.resource.data.displayName is string
+            && request.resource.data.displayName.size() <= 100))
+        && (!('studyCount' in request.resource.data.keys())
+          || (request.resource.data.studyCount is int && request.resource.data.studyCount >= 0))
+        && (!('completedTaskCount' in request.resource.data.keys())
+          || (request.resource.data.completedTaskCount is int && request.resource.data.completedTaskCount >= 0))
+        && (!('studySeconds' in request.resource.data.keys())
+          || (request.resource.data.studySeconds is int && request.resource.data.studySeconds >= 0));
     }
 
     match /users/{userId}/planner/{documentId} {
@@ -69,6 +84,21 @@ service cloud.firestore {
       allow read: if isAdmin()
         || (request.auth != null && resource.data.isPublished == true);
       allow write: if isAdmin();
+    }
+
+    match /inquiries/{inquiryId} {
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['uid', 'category', 'message', 'createdAt'])
+        && request.resource.data.keys().hasAll(['uid', 'category', 'message', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.category is string
+        && request.resource.data.category in ['bug', 'feature', 'other']
+        && request.resource.data.message is string
+        && request.resource.data.message.size() > 0
+        && request.resource.data.message.size() <= 5000
+        && request.resource.data.createdAt is timestamp;
+      allow read: if isAdmin();
+      allow update, delete: if false;
     }
 
     match /system/config {
