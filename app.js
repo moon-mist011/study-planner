@@ -909,7 +909,8 @@ async function loadUserState(user) {
   setAuthMessage("同期済み");
   const schedulesMoved = moveDueSchedulesToPools();
   const pastTasksCompleted = completeAchievedPastTasks();
-  if (schedulesMoved || taskProgressReconciled || pastTasksCompleted) saveState();
+  const minimumCompletionsReconciled = reconcileMinimumCompletions();
+  if (schedulesMoved || taskProgressReconciled || pastTasksCompleted || minimumCompletionsReconciled) saveState();
   else render();
 }
 
@@ -952,7 +953,8 @@ function handleAuthStateChange(user) {
       setAuthMessage("ゲスト利用中・このブラウザに保存");
       const schedulesMoved = moveDueSchedulesToPools();
       const pastTasksCompleted = completeAchievedPastTasks();
-      if (schedulesMoved || pastTasksCompleted) saveState();
+      const minimumCompletionsReconciled = reconcileMinimumCompletions();
+      if (schedulesMoved || pastTasksCompleted || minimumCompletionsReconciled) saveState();
       else render();
       return;
     }
@@ -1132,7 +1134,8 @@ elements.guestSignInButton.addEventListener("click", () => {
     setAuthMessage("ゲスト利用中・このブラウザに保存");
     const schedulesMoved = moveDueSchedulesToPools();
     const pastTasksCompleted = completeAchievedPastTasks();
-    if (schedulesMoved || pastTasksCompleted) saveState();
+    const minimumCompletionsReconciled = reconcileMinimumCompletions();
+    if (schedulesMoved || pastTasksCompleted || minimumCompletionsReconciled) saveState();
     else render();
   } catch (error) {
     console.error("ゲストデータを読み込めませんでした。", error);
@@ -1451,7 +1454,7 @@ function renderRecording() {
   const todayTasks = state.tasks
     .filter((item) => item.dailyTodo || item.date === today)
     .sort(compareTasksByDeadlineAndSubject);
-  elements.recordingTaskList.innerHTML = todayTasks.map((item) => {
+  const renderTaskOption = (item) => {
     const pool = state.pools.find((poolItem) => poolItem.id === item.poolId);
     const title = pool?.title || item.title;
     const subject = pool?.subject || item.subject || "科目未設定";
@@ -1459,7 +1462,22 @@ function renderRecording() {
       <span class="recording-option-title">${escapeHtml(title)}</span>
       <span class="recording-option-detail">${escapeHtml(subject)} ・ 累計 ${escapeHtml(item.actual || 0)} ${escapeHtml(pool?.unit || item.unit || "")}</span>
     </button>`;
-  }).join("");
+  };
+  const todayTodos = todayTasks.filter((item) => !item.dailyTodo);
+  const dailyTodos = todayTasks.filter((item) => item.dailyTodo);
+  elements.recordingTaskList.innerHTML = `
+    <section class="recording-task-group" aria-labelledby="recording-today-todos-heading">
+      <h2 id="recording-today-todos-heading">今日のToDo</h2>
+      ${todayTodos.length
+        ? `<div class="recording-task-options">${todayTodos.map(renderTaskOption).join("")}</div>`
+        : `<p class="recording-empty recording-group-empty">今日のToDoはありません。</p>`}
+    </section>
+    <section class="recording-task-group" aria-labelledby="recording-daily-todos-heading">
+      <h2 id="recording-daily-todos-heading">日々のToDo</h2>
+      ${dailyTodos.length
+        ? `<div class="recording-task-options">${dailyTodos.map(renderTaskOption).join("")}</div>`
+        : `<p class="recording-empty recording-group-empty">日々のToDoはありません。</p>`}
+    </section>`;
   elements.recordingTaskEmpty.hidden = todayTasks.length > 0;
   if (!task || showingTaskSelect) {
     renderRecordingClock();
@@ -1777,8 +1795,16 @@ function renderTaskCard(task) {
   const minimumMarkup = !task.dailyTodo && Number(task.minimum || 0) > 0
     ? (() => {
         const minimum = Number(task.minimum || 0);
-        const remaining = Math.max(0, minimum - recorded);
-        return `<div class="task-minimum-meta">最低 ${minimum} ${escapeHtml(unit)}${completed ? "" : ` ・ あと ${remaining} ${escapeHtml(unit)}で完了`}</div>`;
+        const percent = Math.min(100, Math.round(recorded / minimum * 100));
+        return `<div class="task-minimum-progress">
+          <div class="task-minimum-meta">
+            <span>今日の最低達成</span>
+            <strong>${recorded} / ${minimum} ${escapeHtml(unit)}</strong>
+          </div>
+          <div class="progress-track" role="progressbar" aria-label="今日の最低達成量" aria-valuenow="${percent}" aria-valuemin="0" aria-valuemax="100">
+            <div class="progress-fill${completed ? " complete" : ""}" style="width:${percent}%"></div>
+          </div>
+        </div>`;
       })()
     : "";
   const surplus = completed && recorded > 0
@@ -1887,7 +1913,8 @@ function scheduleEventRefresh() {
     const schedulesMoved = moveDueSchedulesToPools();
     const pastTasksCompleted = completeAchievedPastTasks();
     const statusesReconciled = reconcileInPeriodStatuses(state.pools, state.tasks, today);
-    if (schedulesMoved || pastTasksCompleted || statusesReconciled) saveState();
+    const minimumCompletionsReconciled = reconcileMinimumCompletions();
+    if (schedulesMoved || pastTasksCompleted || statusesReconciled || minimumCompletionsReconciled) saveState();
     else render();
     renderCalendar();
     scheduleEventRefresh();
@@ -2350,6 +2377,39 @@ function renderStudyArchive() {
       <ul class="calendar-archive-subjects"${isOpen ? "" : " hidden"}>${subjectRows}</ul>
     </li>`;
   }).join("");
+
+  const targetsElement = document.querySelector("#calendar-study-targets");
+  if (targetsElement) {
+    const weekStart = getWeekStart(today);
+    const monthStart = `${today.slice(0, 7)}-01`;
+    const weekSeconds = state.tasks.reduce((total, task) => {
+      return total + (task.studyLogs || [])
+        .filter((log) => log.date >= weekStart && log.date <= today)
+        .reduce((sum, log) => sum + Number(log.seconds || 0), 0)
+        + (task.date >= weekStart && task.date <= today ? Number(task.studySeconds || 0) : 0);
+    }, 0);
+    const monthSeconds = state.tasks.reduce((total, task) => {
+      return total + (task.studyLogs || [])
+        .filter((log) => log.date >= monthStart && log.date <= today)
+        .reduce((sum, log) => sum + Number(log.seconds || 0), 0)
+        + (task.date >= monthStart && task.date <= today ? Number(task.studySeconds || 0) : 0);
+    }, 0);
+    const targetCard = (title, seconds, targetMinutes) => {
+      if (!targetMinutes) {
+        return `<article class="calendar-target-card"><strong>${title}</strong><span>目標未設定</span></article>`;
+      }
+      const percent = Math.round(seconds / 60 / targetMinutes * 100);
+      const capped = Math.min(100, percent);
+      return `<article class="calendar-target-card">
+        <strong>${title}</strong>
+        <span>${formatDuration(seconds)} / ${targetMinutes}分（${percent}%）</span>
+        <div class="progress-track" role="progressbar" aria-label="${title}の達成率" aria-valuenow="${capped}" aria-valuemin="0" aria-valuemax="100"><div class="progress-fill" style="width:${capped}%"></div></div>
+      </article>`;
+    };
+    targetsElement.innerHTML = `
+      ${targetCard("今週の目標", weekSeconds, Number(state.settings.weeklyTargetMinutes || 0))}
+      ${targetCard("今月の目標", monthSeconds, Number(state.settings.monthlyTargetMinutes || 0))}`;
+  }
 }
 
 function renderCalendarAgenda() {
@@ -3934,12 +3994,11 @@ document.querySelector("#complete-form").addEventListener("submit", (event) => {
   const form = event.currentTarget;
   if (!form.reportValidity()) return;
   const task = state.tasks.find((item) => item.id === form.elements.taskId.value);
-  const pool = task && state.pools.find((item) => item.id === task.poolId);
   const actual = Number(form.elements.actual.value);
   const hours = Number(form.elements.hours.value);
   const minutes = Number(form.elements.minutes.value);
-  const studySeconds = endingStudy ? pendingRecordingSeconds : getDurationSeconds(hours, minutes);
   const endingStudy = task && recordingEndTaskId === task.id;
+  const studySeconds = endingStudy ? pendingRecordingSeconds : getDurationSeconds(hours, minutes);
   const completedToday = task && isTaskCompletedOnDate(task, today);
   if (!task || !Number.isSafeInteger(actual) || actual < 0
     || studySeconds === null) {
@@ -4010,6 +4069,21 @@ function getTaskPool(task) {
   if (task.poolId) return state.pools.find((item) => item.id === task.poolId);
   return state.pools.find((pool) => (task.quizId && pool.sourceQuizId === task.quizId)
     || (task.sourceGoalId && pool.sourceGoalId === task.sourceGoalId));
+}
+
+function reconcileMinimumCompletions() {
+  let changed = false;
+  state.tasks.forEach((task) => {
+    if (task.dailyTodo) return;
+    const todayAmount = getTaskStudyRecordOnDate(task, today).amount;
+    const shouldBeCompleted = isTaskMinimumAchieved(task, todayAmount);
+    if (task.completed !== shouldBeCompleted) {
+      task.completed = shouldBeCompleted;
+      changed = true;
+    }
+  });
+  state.pools.forEach((pool) => syncTaskProgress(pool.id));
+  return changed;
 }
 
 function syncTaskProgress(poolId) {
@@ -4247,8 +4321,15 @@ function openTaskDetails(task) {
         : recorded > 0
             ? "記録あり"
             : "未着手";
-  const studyLogs = (task.studyLogs || []).map((log) =>
-    `${formatDetailDate(log.date)}：勉強 ${formatDetailDuration(log.seconds)}、実施量 ${log.amount} ${unit}`.trim());
+  const studyLogs = (task.studyLogs || [])
+    .filter((log) => log.seconds > 0 || log.amount > 0)
+    .map((log) =>
+      `${formatDetailDate(log.date)}：勉強 ${formatDetailDuration(log.seconds)}${log.amount > 0 ? `、実施量 ${log.amount} ${unit}` : ""}`.trim());
+  const todayRecordAmount = getTaskStudyRecordOnDate(task, today).amount;
+  const hasTodayAmountLog = (task.studyLogs || []).some((log) => log.date === today && log.amount > 0);
+  if (todayRecordAmount > 0 && !hasTodayAmountLog) {
+    studyLogs.push(`${formatDetailDate(today)}：実施量 ${todayRecordAmount} ${unit}`);
+  }
   const details = [
     { label: "タスク名", value: pool?.title || task.title || "" },
     { label: "科目", value: pool?.subject || task.subject || "" },

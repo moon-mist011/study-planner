@@ -227,6 +227,10 @@ export function normalizeState(stored, createId) {
     task.memo = typeof task.memo === "string" ? task.memo.slice(0, 2000) : "";
     const total = Number(task.total);
     task.total = Number.isSafeInteger(total) && total > 0 ? total : 0;
+    const minimum = Number(task.minimum);
+    task.minimum = Number.isSafeInteger(minimum) && minimum >= 1 ? minimum : 0;
+    const actual = Number(task.actual);
+    task.actual = Number.isSafeInteger(actual) && actual >= 0 ? actual : 0;
     task.dailyTodo = task.dailyTodo === true;
     task.dailyTodoCompletedDates = Array.isArray(task.dailyTodoCompletedDates)
       ? task.dailyTodoCompletedDates.filter((date) => typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date))

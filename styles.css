@@ -191,6 +191,15 @@ h2 { margin: 0; font-size: 18px; letter-spacing: -.35px; }
 .task-lap-progress { width: 100%; max-width: none; margin-top: 8px; }
 .task-lap-meta { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 5px; color: #868b92; font-size: 10px; }
 .task-lap-meta strong { margin-left: auto; color: var(--blue-dark); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.task-minimum-progress { width: 100%; margin-top: 8px; }
+.task-minimum-meta { display: flex; justify-content: space-between; gap: 8px; color: #868b92; font-size: 10px; }
+.task-minimum-meta strong { color: var(--blue-dark); font-variant-numeric: tabular-nums; }
+.task-minimum-progress .progress-track { height: 5px; margin: 5px 0 0; }
+.calendar-study-targets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 12px 0; }
+.calendar-target-card { display: grid; gap: 6px; padding: 12px; border: 1px solid #e5e8ed; border-radius: 10px; background: #fff; }
+.calendar-target-card strong { color: #39404a; font-size: 12px; }
+.calendar-target-card span { color: #737982; font-size: 11px; }
+.calendar-target-card .progress-track { margin: 2px 0 0; }
 .task-detail { margin: 5px 0 0; color: #868b92; font-size: 10px; }
 .task-card-footer { display: flex; justify-content: flex-end; margin-top: 12px; padding-top: 10px; border-top: 1px solid #eff0f2; }
 .task-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
@@ -289,6 +298,10 @@ h2 { margin: 0; font-size: 18px; letter-spacing: -.35px; }
 .recording-select-content h1 { margin: 0; font-size: clamp(24px, 5vw, 34px); }
 .recording-select-hint { margin: 9px 0 22px; color: #838890; font-size: 13px; }
 .recording-task-list { display: grid; max-height: min(58vh, 560px); gap: 10px; overflow-y: auto; }
+.recording-task-group { display: grid; gap: 8px; }
+.recording-task-group h2 { margin: 6px 0 0; color: #39404a; font-size: 13px; }
+.recording-task-options { display: grid; gap: 8px; }
+.recording-group-empty { margin: 0; padding: 10px 12px; border: 1px dashed #dde2e8; border-radius: 10px; }
 .recording-task-option { display: grid; gap: 5px; padding: 16px 18px; border: 1px solid #e4e7eb; border-radius: 12px; color: var(--ink); background: rgba(255, 255, 255, .9); text-align: left; }
 .recording-task-option:hover, .recording-task-option:focus-visible { border-color: #8d9fb9; background: #f3f5f8; }
 .recording-option-title { font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }

@@ -1,10 +1,12 @@
 const MAX_ANALYTICS_TREND_DAYS = 3_660;
 const ANALYTICS_SUBJECT_HUES = [
-  212, 190, 168, 145, 120, 94, 68, 42, 18, 354, 330, 306, 282, 258, 234,
+  212, 188, 164, 140, 116, 92, 68, 44, 20, 356, 332, 308, 284, 260, 236,
 ];
 const ANALYTICS_SUBJECT_COLORS = [
-  ...ANALYTICS_SUBJECT_HUES.map((hue) => `hsl(${hue} 58% 44%)`),
-  ...ANALYTICS_SUBJECT_HUES.map((hue) => `hsl(${hue} 64% 58%)`),
+  ...ANALYTICS_SUBJECT_HUES.map((hue, index) =>
+    `hsl(${hue} ${58 + (index % 3) * 4}% ${42 + (index % 2) * 6}%)`),
+  ...ANALYTICS_SUBJECT_HUES.map((hue, index) =>
+    `hsl(${(hue + 12) % 360} ${68 + (index % 2) * 4}% ${58 + (index % 3) * 4}%)`),
 ];
 
 export function getAnalyticsSubjectColor(index) {
