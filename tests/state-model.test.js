@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
+  carryPoolOver,
   getGoalOverdueStage,
   getPoolDisplayPlacement,
   getScheduleOverdueStage,
@@ -508,4 +509,63 @@ test("goal cards turn pale blue after the deadline and blue after the submission
   const cssSource = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
   assert.match(cssSource, /\.goal-card\.submission-deadline-overdue \{[^}]*background: #f7faff;/);
   assert.match(cssSource, /\.goal-card\.submission-overdue \{[^}]*background: #f1f7ff;/);
+});
+
+test("carrying a pool over moves its period and keeps progress and tasks", () => {
+  // 2026-12-16（水）。今週は12/13(日)始まり
+  const today = "2026-12-16";
+  const pool = {
+    id: "pool-1", goalId: "goal-1", title: "教材", subject: "数学", unit: "ページ",
+    start: "2026-12-06", end: "2026-12-12", target: 10, completed: 4,
+    status: "active", memo: "旧メモ",
+  };
+  const pools = [pool];
+  const tasks = [
+    { id: "task-1", poolId: "pool-1", actual: 4, completed: true },
+    { id: "task-2", poolId: "pool-1", actual: 0, completed: false },
+  ];
+
+  assert.equal(carryPoolOver(pool, today, "新メモ"), true);
+  // プールは増えず、同じidのまま今週へ移る（終了扱いの旧プールは残らない）
+  assert.equal(pools.length, 1);
+  assert.equal(pool.id, "pool-1");
+  assert.equal(pool.start, "2026-12-13");
+  assert.equal(pool.end, "2026-12-19");
+  assert.equal(pool.status, "active");
+  // 進捗は「完了量 / 元の目標量」のまま引き継がれる
+  assert.equal(pool.target, 10);
+  assert.equal(pool.completed, 4);
+  assert.equal(pool.memo, "新メモ");
+  // タスクの紐付けは変わらない
+  assert.ok(tasks.every((task) => task.poolId === pool.id));
+  assert.equal(getPoolDisplayPlacement(pool, tasks, today), "current");
+});
+
+test("carrying over a pool already in the current week only updates the memo", () => {
+  const pool = {
+    id: "pool-1", start: "2026-12-13", end: "2026-12-19",
+    target: 10, completed: 4, status: "active", memo: "旧メモ",
+  };
+  assert.equal(carryPoolOver(pool, "2026-12-16", "新メモ"), true);
+  assert.equal(pool.start, "2026-12-13");
+  assert.equal(pool.end, "2026-12-19");
+  assert.equal(pool.target, 10);
+  assert.equal(pool.completed, 4);
+  assert.equal(pool.memo, "新メモ");
+});
+
+test("a pool with no remaining amount or a closed pool cannot be carried over", () => {
+  const done = {
+    id: "pool-1", start: "2026-12-06", end: "2026-12-12",
+    target: 10, completed: 10, status: "active", memo: "メモ",
+  };
+  assert.equal(carryPoolOver(done, "2026-12-16", "新メモ"), false);
+  assert.equal(done.start, "2026-12-06");
+  assert.equal(done.memo, "メモ");
+
+  const closed = { ...done, completed: 4, status: "closed" };
+  assert.equal(carryPoolOver(closed, "2026-12-16", "新メモ"), false);
+  assert.equal(closed.start, "2026-12-06");
+  assert.equal(closed.status, "closed");
+  assert.equal(carryPoolOver(null, "2026-12-16", ""), false);
 });

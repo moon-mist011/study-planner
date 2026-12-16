@@ -17,6 +17,7 @@ import {
   MAX_SUBJECT_LENGTH,
   MAX_SUBJECTS,
   getGoalOverdueStage,
+  carryPoolOver,
   getPoolDisplayPlacement,
   getScheduleOverdueStage,
   getTaskOverdueStage,
@@ -4380,18 +4381,12 @@ document.querySelector("#carry-pool-form").addEventListener("submit", (event) =>
     showError(form, "繰り越せる残り量がありません。");
     return;
   }
-  const nextStart = getWeekStart(today);
-  pool.status = "closed";
-  state.pools.push({
-    ...pool,
-    id: createId(),
-    start: nextStart,
-    end: shiftDate(nextStart, 6),
-    target: remaining,
-    completed: 0,
-    status: "active",
-    memo: form.elements.memo.value.trim(),
-  });
+  // 新しいプールを作らず、プール自体の期間を今週へ移す。進捗・タスクの紐付けは
+  // そのまま引き継がれ、終了扱いの旧プールは残らない。
+  if (!carryPoolOver(pool, today, form.elements.memo.value.trim())) {
+    showError(form, "繰り越せる残り量がありません。");
+    return;
+  }
   saveStateAndClose(elements.carryPoolDialog, form);
 });
 

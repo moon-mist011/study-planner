@@ -246,6 +246,25 @@ export function getPoolDisplayPlacement(pool, tasks = [], today) {
   return "past";
 }
 
+// 週間プールの繰り越し。新しいプールを作って旧プールを終了扱いで残すのではなく、
+// プール自体の期間を今週へ移す。id・目標量・完了量・メモ以外のフィールドはそのまま
+// なので、紐づくタスク（poolId）と進捗、長期計画への集計がそのまま引き継がれ、
+// 終了扱いの旧プールが過去セクションに残らない。
+// 進捗表示は「完了量 / 元の目標量」のまま（残り量を新しい目標量にはしない）。
+// 既に今週のプールなら期間は変えず、メモの更新だけを行う。
+// 繰り越せない場合（終了扱い・残り量ゼロ）は何も変えずに false を返す。
+export function carryPoolOver(pool, today, memo) {
+  if (!pool || pool.status !== "active") return false;
+  const remaining = Math.max(0, Number(pool.target || 0) - Number(pool.completed || 0));
+  if (!remaining) return false;
+  const nextStart = getWeekStart(today);
+  pool.start = nextStart;
+  pool.end = shiftDate(nextStart, 6);
+  pool.status = "active";
+  if (typeof memo === "string") pool.memo = memo;
+  return true;
+}
+
 export function reconcileInPeriodStatuses(pools, tasks, today) {
   let changed = false;
 
