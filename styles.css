@@ -43,6 +43,8 @@ button { cursor: pointer; }
 .auth-loading { display: grid; min-height: calc(100vh - 130px); place-items: center; }
 .app-toast.visible { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
 .toast-action { border: 0; background: transparent; color: #bcd8ff; font-weight: 700; min-height: 44px; cursor: pointer; }
+.version-banner { position: fixed; z-index: 1001; left: 50%; top: calc(12px + env(safe-area-inset-top)); transform: translateX(-50%); width: min(560px, calc(100% - 24px)); display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 10px; background: #20242a; color: #fff; box-shadow: 0 8px 24px rgba(0,0,0,.22); font-size: 13px; }
+.version-banner-button { border: 0; background: transparent; color: #bcd8ff; font-weight: 700; min-height: 44px; cursor: pointer; white-space: nowrap; }
 .button-danger { background: #b42318; border-color: #b42318; color: #fff; }
 .page-shell { max-width: 1120px; margin: 0 auto; padding: 45px 24px calc(88px + env(safe-area-inset-bottom)); }
 .auth-screen { display: grid; min-height: calc(100vh - 130px - env(safe-area-inset-bottom)); place-items: center; padding-top: 24px; padding-bottom: 24px; }

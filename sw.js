@@ -1,4 +1,4 @@
-const CACHE_NAME = "study-agile-v56";
+const CACHE_NAME = "study-agile-v57";
 const APP_FILES = [
   "./",
   "./index.html",
@@ -12,6 +12,7 @@ const APP_FILES = [
   "./modules/admin-access.js",
   "./modules/admin-content.js",
   "./modules/analytics.js",
+  "./modules/app-version.js",
   "./modules/date-utils.js",
   "./modules/state-model.js",
   "./modules/study-records.js",
@@ -53,6 +54,6 @@ self.addEventListener("fetch", (event) => {
         }
         return response;
       })
-      .catch(() => caches.match(event.request).then((cached) => cached || caches.match("./index.html"))),
+      .catch(() => caches.match(event.request, { ignoreSearch: true }).then((cached) => cached || caches.match("./index.html"))),
   );
 });

@@ -137,7 +137,7 @@ test("help and tour UI are wired into the menu and entry points", () => {
   assert.ok((appSource.match(/maybeOfferTutorial\(\);/g) || []).length >= 4);
   assert.match(cssSource, /\.tutorial-card \{[^}]*position: fixed;/);
   assert.match(cssSource, /\.tutorial-highlight \{[^}]*pointer-events: none;/);
-  assert.match(swSource, /study-agile-v56/);
+  assert.match(swSource, /study-agile-v57/);
   assert.match(swSource, /modules\/tutorial\.js/);
 });
 

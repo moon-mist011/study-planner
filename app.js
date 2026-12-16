@@ -1,6 +1,6 @@
-import { firebaseConfig } from "./firebase-config.js";
-import { initializeAnalytics } from "./modules/analytics.js";
-import { deleteFirestoreAccountData } from "./modules/account-data.js";
+import { firebaseConfig } from "./firebase-config.js?v=57";
+import { initializeAnalytics } from "./modules/analytics.js?v=57";
+import { deleteFirestoreAccountData } from "./modules/account-data.js?v=57";
 import {
   addMonths,
   dateKey,
@@ -10,7 +10,7 @@ import {
   getWeekStart,
   getWeekday,
   shiftDate,
-} from "./modules/date-utils.js";
+} from "./modules/date-utils.js?v=57";
 import {
   emptyState,
   MAX_PERIOD_COUNT,
@@ -39,15 +39,15 @@ import {
   shouldShowTaskInPast,
   shouldShowTaskInToday,
   getLapProgress,
-} from "./modules/state-model.js";
+} from "./modules/state-model.js?v=57";
 import {
   commitStudyRecordChanges,
   getStudyRecordDocuments,
   hydrateStudyRecords,
   syncStudyRecordDocuments,
   stripStudyRecords,
-} from "./modules/study-records.js";
-import { getDurationSeconds } from "./modules/study-time.js";
+} from "./modules/study-records.js?v=57";
+import { getDurationSeconds } from "./modules/study-time.js?v=57";
 import {
   TUTORIAL_COLOR_LEGEND,
   TUTORIAL_FAQS,
@@ -59,8 +59,9 @@ import {
   tutorialCreatedIds,
   tutorialEntityIds,
   tutorialSnapshot,
-} from "./modules/tutorial.js";
-import { hasAdminRole } from "./modules/admin-access.js";
+} from "./modules/tutorial.js?v=57";
+import { hasAdminRole } from "./modules/admin-access.js?v=57";
+import { APP_VERSION, decideVersionAction } from "./modules/app-version.js?v=57";
 
 const LEGACY_STORAGE_KEY = "study-agile-state-v1";
 const STORAGE_KEY_PREFIX = "study-agile-state-v1:";
@@ -4845,6 +4846,60 @@ window.setInterval(() => {
     && calendarRenderedMinute !== Math.floor(Date.now() / 60000)) renderCalendar();
 }, 1000);
 
+// ===== バージョン不整合（古いキャッシュ）対策 =====
+// HTMLに埋め込まれたバージョンと実行中のJSのバージョンが食い違う場合は、
+// 古いJSを掴んでいる可能性がある。操作中でなければ一度だけ再読み込みし、
+// 操作中・再読み込み済みの場合はバナーでユーザー操作を介する。
+const VERSION_RELOAD_KEY = "study-planner-version-reload-v1";
+
+function isUserBusy() {
+  if (document.querySelector("dialog[open]")) return true;
+  const active = document.activeElement;
+  return Boolean(active && (active.isContentEditable
+    || ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName)));
+}
+
+function showVersionBanner() {
+  if (document.querySelector("#version-banner")) return;
+  const banner = document.createElement("div");
+  banner.id = "version-banner";
+  banner.className = "version-banner";
+  banner.setAttribute("role", "alert");
+  banner.innerHTML = `<span>新しいバージョンがあります。再読み込みすると最新版になります。</span><button type="button" class="version-banner-button">再読み込み</button>`;
+  banner.querySelector("button").addEventListener("click", () => {
+    try { sessionStorage.removeItem(VERSION_RELOAD_KEY); } catch { /* ignore */ }
+    window.location.reload();
+  });
+  document.body.append(banner);
+}
+
+function checkAppVersion() {
+  try {
+    const pageVersion = document.querySelector('meta[name="app-version"]')?.content || "";
+    const reloadAttempts = Number(sessionStorage.getItem(VERSION_RELOAD_KEY) || 0);
+    const action = decideVersionAction({
+      pageVersion,
+      appVersion: APP_VERSION,
+      reloadAttempts,
+      hasOpenDialog: Boolean(document.querySelector("dialog[open]")),
+      isEditing: isUserBusy(),
+    });
+    if (action === "reload") {
+      sessionStorage.setItem(VERSION_RELOAD_KEY, String(reloadAttempts + 1));
+      window.location.reload();
+    } else if (action === "banner") {
+      showVersionBanner();
+    } else if (reloadAttempts > 0) {
+      // 整合が取れたら試行回数をリセットし、次回デプロイでも一度だけ自動再読み込みできるようにする。
+      sessionStorage.removeItem(VERSION_RELOAD_KEY);
+    }
+  } catch {
+    // 判定に失敗しても通常動作を止めない。
+  }
+}
+
+checkAppVersion();
+
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" })
@@ -4860,10 +4915,11 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") {
 
     let refreshing = false;
     navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (!refreshing) {
-        refreshing = true;
-        window.location.reload();
-      }
+      if (refreshing) return;
+      refreshing = true;
+      // 操作中に強制再読み込みしない。バナーでユーザー操作を介する。
+      if (isUserBusy()) showVersionBanner();
+      else window.location.reload();
     });
   });
 }
