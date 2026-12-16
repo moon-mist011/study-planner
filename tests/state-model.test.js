@@ -408,8 +408,8 @@ test("overdue unsubmitted submission schedules are visibly blue in the schedule 
   assert.equal(isOverdueUnsubmittedSchedule(null, [], pools, today), false);
 
   const cssSource = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
-  // 予定カードははっきり分かる青で、完了時も青が優先される
-  assert.match(cssSource, /\.quiz-card\.submission-overdue, \.quiz-card\.completed\.submission-overdue \{[^}]*background: #d7e7fd;/);
+  // 予定カードも今日のToDoと同じ薄青で、完了時も薄青が優先される
+  assert.match(cssSource, /\.quiz-card\.submission-overdue, \.quiz-card\.completed\.submission-overdue \{[^}]*background: #f1f7ff;/);
   // 今日のToDoカードは薄青のまま
   assert.match(cssSource, /\.task-card\.submission-overdue, \.task-card\.done\.submission-overdue \{[^}]*background: #f1f7ff;/);
 });

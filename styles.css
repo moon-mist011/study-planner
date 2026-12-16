@@ -125,7 +125,7 @@ h2 { margin: 0; font-size: 18px; letter-spacing: -.35px; }
 .event-goals > .muted-empty { padding: 0; }
 .quiz-card { display: block; padding: 13px 15px; }
 .quiz-card.completed { background: #eaeff5; }
-.quiz-card.submission-overdue, .quiz-card.completed.submission-overdue { border-color: #7aa7e8; background: #d7e7fd; }
+.quiz-card.submission-overdue, .quiz-card.completed.submission-overdue { border-color: #d5e1f2; background: #f1f7ff; }
 .quiz-info { min-width: 0; }
 .quiz-actions, .goal-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .quiz-card-footer, .goal-card-footer { display: flex; justify-content: flex-end; margin-top: 12px; padding-top: 10px; border-top: 1px solid #eff0f2; }
