@@ -53,7 +53,11 @@ import {
   TUTORIAL_FAQS,
   TUTORIAL_STEPS,
   shouldOfferTutorial,
+  chooseTutorialActionTargets,
+  chooseTutorialHighlightTarget,
   tutorialActionCompleted,
+  tutorialCreatedIds,
+  tutorialEntityIds,
   tutorialSnapshot,
 } from "./modules/tutorial.js";
 import { hasAdminRole } from "./modules/admin-access.js";
@@ -533,6 +537,7 @@ let deferredGoogleAuthUser = null;
 let tutorialPromptChecked = false;
 let tutorialStepIndex = -1;
 let tutorialPendingAction = null;
+let tutorialBaselineIds = null;
 let helpSlideIndex = 0;
 let rejectedGoogleAuthUserId = "";
 function createId() {
@@ -5235,20 +5240,33 @@ function maybeOfferTutorial() {
     .querySelector("[data-tutorial-prompt-start]")?.focus();
 }
 
+// ハイライト対象。実操作ステップでは操作すべきボタン自体を優先する。
+function tutorialHighlightTarget(step) {
+  return chooseTutorialHighlightTarget(step, {
+    actionButton: step?.action ? tutorialActionButton(step) : null,
+    section: step?.target ? document.querySelector(step.target) : null,
+  });
+}
+
 function positionTutorialHighlight() {
   const step = TUTORIAL_STEPS[tutorialStepIndex];
-  const target = step?.target ? document.querySelector(step.target) : null;
+  const { element: target, kind } = step
+    ? tutorialHighlightTarget(step)
+    : { element: null, kind: "none" };
   if (!target || elements.tutorialCard.hidden) {
     elements.tutorialHighlight.hidden = true;
     return;
   }
   const rect = target.getBoundingClientRect();
   const highlight = elements.tutorialHighlight;
+  // ボタンにはぴったり、セクションには少し余白を持たせて枠を付ける。
+  const padding = kind === "button" ? 3 : 4;
   highlight.hidden = false;
-  highlight.style.left = `${rect.left + window.scrollX - 4}px`;
-  highlight.style.top = `${rect.top + window.scrollY - 4}px`;
-  highlight.style.width = `${rect.width + 8}px`;
-  highlight.style.height = `${rect.height + 8}px`;
+  highlight.classList.toggle("tutorial-highlight-button", kind === "button");
+  highlight.style.left = `${rect.left + window.scrollX - padding}px`;
+  highlight.style.top = `${rect.top + window.scrollY - padding}px`;
+  highlight.style.width = `${rect.width + padding * 2}px`;
+  highlight.style.height = `${rect.height + padding * 2}px`;
 }
 
 function renderTutorialStep() {
@@ -5272,9 +5290,13 @@ function renderTutorialStep() {
   card.querySelector("[data-tutorial-skip]").hidden =
     tutorialStepIndex === TUTORIAL_STEPS.length - 1;
   // 対象要素へスクロールしてハイライトする。見つからなければスライド表示のみ。
-  const target = step.target ? document.querySelector(step.target) : null;
+  // ボタン対象の場合は画面中央寄りに置き、下部の吹き出しに隠れないようにする。
+  const { element: target, kind } = tutorialHighlightTarget(step);
   if (target) {
-    target.scrollIntoView({ behavior: "smooth", block: "start" });
+    target.scrollIntoView({
+      behavior: "smooth",
+      block: kind === "button" ? "center" : "start",
+    });
     window.setTimeout(positionTutorialHighlight, 350);
   } else {
     elements.tutorialHighlight.hidden = true;
@@ -5285,25 +5307,28 @@ function renderTutorialStep() {
 
 // 実操作ステップで実際に押す既存ボタンを探す。登録処理は既存フローを再利用する。
 function tutorialActionButton(step) {
+  // ツアー中に作ったもののボタンを最優先し、作っていなければ
+  // 既存のうち最も新しいもののボタンへ案内する。
+  const targets = chooseTutorialActionTargets(
+    step.action,
+    tutorialBaselineIds ? tutorialCreatedIds(tutorialBaselineIds, state) : null,
+    state,
+    today,
+  );
+  for (const target of targets) {
+    const selector = {
+      event: `[data-add-goal="${CSS.escape(target.id)}"]`,
+      goal: `[data-add-pool="${CSS.escape(target.id)}"]`,
+      pool: `[data-add-task="${CSS.escape(target.id)}"]`,
+      task: `[data-complete-task="${CSS.escape(target.id)}"]`,
+    }[target.kind];
+    const button = selector ? document.querySelector(selector) : null;
+    // 折りたたみ内やフィルターで隠れているボタンは飛ばして次候補を見る。
+    if (button && button.getClientRects().length) return button;
+  }
   switch (step.action) {
     case "event":
       return document.querySelector('#events-long-term [data-open-dialog="event-dialog"]');
-    case "goal": {
-      const event = state.events[state.events.length - 1];
-      return event ? document.querySelector(`[data-add-goal="${CSS.escape(event.id)}"]`) : null;
-    }
-    case "pool-task": {
-      const pool = state.pools.find((item) => item.status === "active"
-        && !state.tasks.some((task) => task.date === today && task.poolId === item.id));
-      if (pool) return document.querySelector(`[data-add-task="${CSS.escape(pool.id)}"]`);
-      const goal = state.goals[state.goals.length - 1];
-      return goal ? document.querySelector(`[data-add-pool="${CSS.escape(goal.id)}"]`) : null;
-    }
-    case "record": {
-      const task = state.tasks.find((item) => !item.dailyTodo && item.date === today
-        && item.status !== "closed");
-      return task ? document.querySelector(`[data-complete-task="${CSS.escape(task.id)}"]`) : null;
-    }
     case "quiz":
       return document.querySelector('#quiz-schedule [data-open-dialog="quiz-dialog"]');
     default:
@@ -5385,6 +5410,7 @@ function startTutorial() {
   elements.dashboard.hidden = false;
   tutorialStepIndex = 0;
   tutorialPendingAction = null;
+  tutorialBaselineIds = tutorialEntityIds(state);
   render();
   renderTutorialStep();
 }
@@ -5392,6 +5418,7 @@ function startTutorial() {
 function endTutorial({ openHelp = false } = {}) {
   tutorialStepIndex = -1;
   tutorialPendingAction = null;
+  tutorialBaselineIds = null;
   elements.tutorialCard.hidden = true;
   elements.tutorialHighlight.hidden = true;
   markTutorialCompleted();

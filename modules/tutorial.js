@@ -149,3 +149,98 @@ export function tutorialActionCompleted(action, before, after) {
       return false;
   }
 }
+
+// ハイライト対象の選択。実操作ステップでは操作すべきボタン自体を優先し、
+// ボタンが見つからない場合はセクション表示にフォールバックする。
+// 説明のみのステップはセクションを対象にする。
+export function chooseTutorialHighlightTarget(step, { actionButton = null, section = null } = {}) {
+  if (step?.action && actionButton) return { element: actionButton, kind: "button" };
+  if (section) return { element: section, kind: "section" };
+  return { element: null, kind: "none" };
+}
+
+// ツアー中に作ったものを特定するためのID一覧。
+// ツアー開始時点のIDを控えておき、差分で「ツアー中に作ったもの」を知る。
+const TUTORIAL_ENTITY_COLLECTIONS = ["events", "goals", "quizzes", "pools", "tasks"];
+
+export function tutorialEntityIds(state) {
+  const ids = {};
+  TUTORIAL_ENTITY_COLLECTIONS.forEach((key) => {
+    ids[key] = (Array.isArray(state?.[key]) ? state[key] : [])
+      .map((item) => item?.id)
+      .filter((id) => typeof id === "string" && id);
+  });
+  return ids;
+}
+
+export function tutorialCreatedIds(baselineIds, state) {
+  const current = tutorialEntityIds(state);
+  const created = {};
+  TUTORIAL_ENTITY_COLLECTIONS.forEach((key) => {
+    const before = new Set(baselineIds?.[key] || []);
+    created[key] = current[key].filter((id) => !before.has(id));
+  });
+  return created;
+}
+
+// 実操作ステップのボタン対象候補を優先順に返す。
+// 優先順位は「ツアー中に作ったもの（最後に作ったもの優先）」→
+// 「既存のもののうち最も新しいもの」。候補が無ければ空配列を返し、
+// 呼び出し側でセクション表示にフォールバックする。
+// エンティティには作成日時が無くIDもランダムなため、「新しいもの」は
+// 作成時に末尾へ追加される配列の並び順（末尾側ほど新しい）で判定する。
+export function chooseTutorialActionTargets(action, createdIds, state, today) {
+  if (!state) return [];
+  const created = createdIds || {};
+  const pools = Array.isArray(state.pools) ? state.pools : [];
+  const tasks = Array.isArray(state.tasks) ? state.tasks : [];
+  // 末尾側（新しい順）に、ツアー中に作ったものを先に並べる。
+  const prioritized = (key, items, eligible = () => true) => {
+    const createdSet = new Set(created[key] || []);
+    const reversed = [...(Array.isArray(items) ? items : [])].reverse()
+      .filter((item) => item?.id && eligible(item));
+    return [
+      ...reversed.filter((item) => createdSet.has(item.id))
+        .map((item) => ({ id: item.id, source: "created" })),
+      ...reversed.filter((item) => !createdSet.has(item.id))
+        .map((item) => ({ id: item.id, source: "existing" })),
+    ];
+  };
+  const withKind = (kind, candidates) => candidates.map((item) => ({ kind, ...item }));
+  switch (action) {
+    case "goal":
+      return withKind("event", prioritized("events", state.events));
+    case "pool-task": {
+      const eligiblePools = prioritized("pools", pools, (pool) => pool.status === "active"
+        && !tasks.some((task) => task.date === today
+          && (task.poolId === pool.id
+            || (pool.sourceQuizId && task.quizId === pool.sourceQuizId))));
+      // 週間プールに追加できる長期計画は、アクティブなプールが無いものだけ。
+      const eligibleGoals = prioritized("goals", state.goals, (goal) => !pools.some(
+        (pool) => pool.goalId === goal.id && pool.status === "active",
+      ));
+      // ツアー中に作ったものを既存より優先し、その中ではプールを長期計画より先に案内する。
+      return [
+        ...withKind("pool", eligiblePools.filter((item) => item.source === "created")),
+        ...withKind("goal", eligibleGoals.filter((item) => item.source === "created")),
+        ...withKind("pool", eligiblePools.filter((item) => item.source === "existing")),
+        ...withKind("goal", eligibleGoals.filter((item) => item.source === "existing")),
+      ];
+    }
+    case "record":
+      return withKind("task", prioritized("tasks", tasks, (task) => !task.dailyTodo
+        && task.date === today && task.status !== "closed"));
+    default:
+      return [];
+  }
+}
+
+// 実操作ステップで優先すべき「ツアー中に作ったもの」のボタン対象を選ぶ。
+// 戻り値は { kind: "event" | "goal" | "pool" | "task", id } か、
+// 特定できなければ null。
+export function chooseTutorialCreatedTarget(action, createdIds, state, today) {
+  if (!createdIds) return null;
+  const target = chooseTutorialActionTargets(action, createdIds, state, today)
+    .find((item) => item.source === "created");
+  return target ? { kind: target.kind, id: target.id } : null;
+}
