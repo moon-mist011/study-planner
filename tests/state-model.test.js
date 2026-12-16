@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   isOverdueUnsubmittedSubmission,
+  isPastQuizSchedule,
   isTaskCompletedOnDate,
   isTaskMinimumAchieved,
   didReachMinimum,
@@ -327,4 +328,37 @@ test("keeps a submitted assignment in today's section until its deadline passes"
   assert.equal(shouldShowTaskInPast(task, state, "2026-12-02"), false);
   assert.equal(shouldShowTaskInToday(task, state, "2026-12-04"), false);
   assert.equal(shouldShowTaskInPast(task, state, "2026-12-04"), true);
+});
+
+test("past quiz schedules move to the past regardless of task creation or completion", () => {
+  const today = "2026-12-16";
+  // 日付の過ぎた小テストは過去へ（kind未設定の旧データ含む）
+  assert.equal(isPastQuizSchedule({ id: "q1", kind: "quiz", date: "2026-12-15" }, today), true);
+  assert.equal(isPastQuizSchedule({ id: "q2", date: "2026-12-15" }, today), true);
+  // 当日・未来の小テストは予定一覧に残る
+  assert.equal(isPastQuizSchedule({ id: "q3", kind: "quiz", date: "2026-12-16" }, today), false);
+  assert.equal(isPastQuizSchedule({ id: "q4", kind: "quiz", date: "2026-12-17" }, today), false);
+  // 提出物は期限切れでも予定一覧に残す（長期計画由来含む）
+  assert.equal(isPastQuizSchedule({ id: "s1", kind: "submission", date: "2026-12-15" }, today), false);
+  assert.equal(isPastQuizSchedule({ sourceGoalId: "g1", kind: "submission", date: "2026-12-15" }, today), false);
+  // 不正な日付は過去扱いにしない
+  assert.equal(isPastQuizSchedule({ id: "q5", kind: "quiz", date: "" }, today), false);
+  assert.equal(isPastQuizSchedule(null, today), false);
+});
+
+test("bfcache restore resets the normal Google sign-in state, not only guest linking", () => {
+  const appSource = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+  const pageshow = appSource.match(/window\.addEventListener\("pageshow", \(event\) => \{[\s\S]*?\n\}\);/)?.[0];
+  assert.ok(pageshow, "pageshow handler should exist");
+  // 通常ログイン／新規登録側の詰まり防止
+  assert.match(pageshow, /authSignInInProgress = false;/);
+  assert.match(pageshow, /googleAuthAttemptInProgress = false;/);
+  assert.match(pageshow, /deferredGoogleAuthUser = null;/);
+  assert.match(pageshow, /updateAuthConsentControls\(\);/);
+  // ゲスト連携側の既存リセットも維持
+  assert.match(pageshow, /elements\.connectGoogleButton\.disabled = false;/);
+  assert.match(pageshow, /elements\.guestWarningSignInButton\.disabled = false;/);
+  // 再読み込み時のキャンセル通知が二重に出ないよう保留状態を消す
+  assert.match(pageshow, /sessionStorage\.removeItem\(AUTH_REDIRECT_PENDING_KEY\);/);
+  assert.match(pageshow, /sessionStorage\.removeItem\(AUTH_REDIRECT_INTENT_KEY\);/);
 });

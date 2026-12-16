@@ -17,6 +17,7 @@ import {
   MAX_SUBJECT_LENGTH,
   MAX_SUBJECTS,
   isOverdueUnsubmittedSubmission,
+  isPastQuizSchedule,
   isSubmissionTask,
   isTaskCompletedOnDate,
   isTaskMinimumAchieved,
@@ -2178,37 +2179,43 @@ function getScheduledQuizzes() {
     .sort((a, b) => a.date.localeCompare(b.date) || (a.period || 99) - (b.period || 99));
 }
 
+function renderQuizCard(quiz, { past = false } = {}) {
+  const event = state.events.find((item) => item.id === quiz.eventId);
+  const matchingPool = findSchedulePool(quiz);
+  const completedTask = isScheduleComplete(quiz);
+  const hasTodayTask = hasScheduleTaskToday(quiz);
+  // 過去の小テストには「週間プールへ」「今日のToDoへ」を出さない
+  const poolButton = past || matchingPool || completedTask
+    ? ""
+    : `<button class="text-button" type="button" data-add-schedule-pool="${escapeHtml(quiz.sourceGoalId || quiz.id)}" data-schedule-source="${quiz.sourceGoalId ? "goal" : "quiz"}">週間プールへ</button>`;
+  const actions = quiz.sourceGoalId
+    ? `${poolButton}<button class="text-button icon-action" type="button" data-edit-goal="${escapeHtml(quiz.sourceGoalId)}" aria-label="長期計画を編集" title="編集">${ICONS.edit}</button>`
+    : `<button class="text-button icon-action" type="button" data-edit-quiz="${escapeHtml(quiz.id)}" aria-label="予定を編集" title="編集">${ICONS.edit}</button>
+       ${poolButton}
+       ${past || completedTask || hasTodayTask ? "" : `<button class="text-button" type="button" data-add-quiz-task="${escapeHtml(quiz.id)}">今日のToDoへ</button>`}
+       <button class="text-button icon-action" type="button" data-duplicate-quiz="${escapeHtml(quiz.id)}" aria-label="予定を複製" title="複製">${ICONS.copy}</button>
+       <button class="text-button icon-action delete-button" type="button" data-delete-quiz="${escapeHtml(quiz.id)}" aria-label="予定を削除" title="削除">${ICONS.trash}</button>`;
+  return `<article class="quiz-card${completedTask ? " completed" : ""}">
+    <div class="quiz-card-summary">
+      <div class="quiz-info">
+        <button class="card-title detail-title" type="button" data-quiz-details="${escapeHtml(quiz.sourceGoalId || quiz.id)}" data-quiz-source="${quiz.sourceGoalId ? "goal" : "quiz"}" aria-label="${escapeHtml(quiz.title || "小テスト・提出物")}の詳細を表示">${escapeHtml(quiz.title || "小テスト・提出物")}</button>
+        <div class="quiz-meta"><span>${formatDate(quiz.date, { month: "numeric", day: "numeric", weekday: "short" })}</span>${quiz.period ? `<strong>${quiz.period}<span>校時</span></strong>` : ""}<span class="badge">${escapeHtml(quiz.subject)}</span><span class="badge">${quiz.kind === "submission" ? "提出物" : "小テスト"}</span>${event ? `<span class="badge">${escapeHtml(event.title)}</span>` : ""}</div>
+      </div>
+    </div>
+    <div class="quiz-card-footer">
+      <div class="quiz-actions">${actions}</div>
+    </div>
+  </article>`;
+}
+
 function renderQuizzes() {
+  // 日付の過ぎた小テストの予定カードは過去セクションへ移す。
+  // 提出物は期限切れ未提出でもここに残す。
   const quizzes = getScheduledQuizzes()
+    .filter((quiz) => !isPastQuizSchedule(quiz, today))
     .filter((quiz) => matchesSubjectFilter("quizzes", quiz.subject));
   elements.quizzesEmpty.hidden = quizzes.length > 0;
-  elements.quizzes.innerHTML = quizzes.map((quiz) => {
-    const event = state.events.find((item) => item.id === quiz.eventId);
-    const matchingPool = findSchedulePool(quiz);
-    const completedTask = isScheduleComplete(quiz);
-    const hasTodayTask = hasScheduleTaskToday(quiz);
-    const poolButton = matchingPool || completedTask
-      ? ""
-      : `<button class="text-button" type="button" data-add-schedule-pool="${escapeHtml(quiz.sourceGoalId || quiz.id)}" data-schedule-source="${quiz.sourceGoalId ? "goal" : "quiz"}">週間プールへ</button>`;
-    const actions = quiz.sourceGoalId
-      ? `${poolButton}<button class="text-button icon-action" type="button" data-edit-goal="${escapeHtml(quiz.sourceGoalId)}" aria-label="長期計画を編集" title="編集">${ICONS.edit}</button>`
-      : `<button class="text-button icon-action" type="button" data-edit-quiz="${escapeHtml(quiz.id)}" aria-label="予定を編集" title="編集">${ICONS.edit}</button>
-         ${poolButton}
-         ${completedTask || hasTodayTask ? "" : `<button class="text-button" type="button" data-add-quiz-task="${escapeHtml(quiz.id)}">今日のToDoへ</button>`}
-         <button class="text-button icon-action" type="button" data-duplicate-quiz="${escapeHtml(quiz.id)}" aria-label="予定を複製" title="複製">${ICONS.copy}</button>
-         <button class="text-button icon-action delete-button" type="button" data-delete-quiz="${escapeHtml(quiz.id)}" aria-label="予定を削除" title="削除">${ICONS.trash}</button>`;
-        return `<article class="quiz-card${completedTask ? " completed" : ""}">
-      <div class="quiz-card-summary">
-        <div class="quiz-info">
-          <button class="card-title detail-title" type="button" data-quiz-details="${escapeHtml(quiz.sourceGoalId || quiz.id)}" data-quiz-source="${quiz.sourceGoalId ? "goal" : "quiz"}" aria-label="${escapeHtml(quiz.title || "小テスト・提出物")}の詳細を表示">${escapeHtml(quiz.title || "小テスト・提出物")}</button>
-          <div class="quiz-meta"><span>${formatDate(quiz.date, { month: "numeric", day: "numeric", weekday: "short" })}</span>${quiz.period ? `<strong>${quiz.period}<span>校時</span></strong>` : ""}<span class="badge">${escapeHtml(quiz.subject)}</span><span class="badge">${quiz.kind === "submission" ? "提出物" : "小テスト"}</span>${event ? `<span class="badge">${escapeHtml(event.title)}</span>` : ""}</div>
-        </div>
-      </div>
-      <div class="quiz-card-footer">
-        <div class="quiz-actions">${actions}</div>
-      </div>
-    </article>`;
-  }).join("");
+  elements.quizzes.innerHTML = quizzes.map((quiz) => renderQuizCard(quiz)).join("");
 }
 
 function getSchedulesForDate(date, subjectSection = "calendar") {
@@ -4697,6 +4704,12 @@ window.addEventListener("resize", () => {
 
 window.addEventListener("pageshow", (event) => {
   if (!event.persisted) return;
+  // bfcacheから復元された場合、リダイレクト認証の後処理（finallyや
+  // getRedirectResult）は実行されないため、認証中の状態をここで戻す。
+  // これをしないと通常ログイン側のボタンが無効のまま詰まる。
+  const guestConnectWasInProgress =
+    elements.connectGoogleStatus.textContent === "Googleアカウントに接続しています。"
+    || elements.guestWarningStatus.textContent === "Googleアカウントに接続しています。";
   elements.connectGoogleButton.disabled = false;
   elements.guestWarningSignInButton.disabled = false;
   if (elements.connectGoogleStatus.textContent === "Googleアカウントに接続しています。") {
@@ -4704,6 +4717,21 @@ window.addEventListener("pageshow", (event) => {
   }
   if (elements.guestWarningStatus.textContent === "Googleアカウントに接続しています。") {
     elements.guestWarningStatus.textContent = "連携画面から戻りました。ゲスト利用を続けられます。";
+  }
+  if (authSignInInProgress || googleAuthAttemptInProgress) {
+    authSignInInProgress = false;
+    googleAuthAttemptInProgress = false;
+    deferredGoogleAuthUser = null;
+    updateAuthConsentControls();
+    if (!currentUser && !isGuest && !firebaseAuth?.currentUser) {
+      setAuthMessage("Googleログイン画面から戻りました。再度お試しください。");
+    }
+  }
+  if (guestConnectWasInProgress || sessionStorage.getItem(AUTH_REDIRECT_PENDING_KEY) === "true") {
+    // 復元時点でキャンセル扱いを伝えているため、再読み込み時に
+    // getRedirectResult側でキャンセル通知が二重に出ないよう消しておく。
+    sessionStorage.removeItem(AUTH_REDIRECT_PENDING_KEY);
+    sessionStorage.removeItem(AUTH_REDIRECT_INTENT_KEY);
   }
 });
 
@@ -5028,13 +5056,22 @@ function renderPastSection() {
       : '<p class="muted-empty">過去の日々のToDoはありません。</p>'}</div>
   </details>`;
 
+  // 日付の過ぎた小テストは、タスク化されていないものも予定カードとして過去に表示する。
+  // 既にタスクカードが過去に表示されている小テストは二重表示を避けて予定カードを出さない。
+  const pastQuizSchedules = getScheduledQuizzes()
+    .filter((quiz) => isPastQuizSchedule(quiz, today))
+    .filter((quiz) => matchesSubjectFilter("past", quiz.subject))
+    .filter((quiz) => !scheduleTasks.some((task) => task.quizId === quiz.id
+      || state.pools.find((pool) => pool.id === task.poolId)?.sourceQuizId === quiz.id))
+    .sort((a, b) => b.date.localeCompare(a.date) || (a.period || 99) - (b.period || 99));
+
     pastScheduleContainer.innerHTML = `<details data-past-group="schedules"${openPastGroups.has("schedules") ? " open" : ""}>
     <summary class="past-schedule-summary">
       <h3 class="past-list-heading">小テスト・提出物</h3>
     </summary>
-    <div class="past-schedule-body">${scheduleTasks.length
-      ? scheduleTasks.map(renderTaskCard).join("")
-      : '<p class="muted-empty">過去の小テスト・提出物のタスクはありません。</p>'}</div>
+    <div class="past-schedule-body">${scheduleTasks.length || pastQuizSchedules.length
+      ? `${scheduleTasks.map(renderTaskCard).join("")}${pastQuizSchedules.map((quiz) => renderQuizCard(quiz, { past: true })).join("")}`
+      : '<p class="muted-empty">過去の小テスト・提出物はありません。</p>'}</div>
   </details>`;
 }
 

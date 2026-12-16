@@ -140,6 +140,18 @@ export function shouldShowTaskInPast(task, state, today) {
     && (!isSubmissionTask(task, state) || Boolean(task.submitted));
 }
 
+// 小テストの予定カードは、タスク化や実施状況に関わらず日付が過ぎたら過去へ移す。
+// 提出物（kind === "submission"、長期計画由来の sourceGoalId 付き含む）は対象外で、
+// 期限切れ未提出でも予定一覧に残す。
+export function isPastQuizSchedule(schedule, today) {
+  return Boolean(schedule)
+    && !schedule.sourceGoalId
+    && schedule.kind !== "submission"
+    && typeof schedule.date === "string"
+    && /^\d{4}-\d{2}-\d{2}$/.test(schedule.date)
+    && schedule.date < today;
+}
+
 export function isOverdueUnsubmittedSubmission(task, state, today) {
   if (!isSubmissionTask(task, state) || task.submitted) return false;
   const deadline = getTaskScheduleDeadline(task, state);
