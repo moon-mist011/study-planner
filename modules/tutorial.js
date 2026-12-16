@@ -292,13 +292,54 @@ export function shouldStartTutorialRecordingAtTaskSelect({
   return !timerStarted && !timerHasStarted;
 }
 
-// ハイライト対象の選択。実操作ステップでは操作すべきボタン自体を優先し、
-// ボタンが見つからない場合はセクション表示にフォールバックする。
-// 説明のみのステップはセクションを対象にする。
+// 実操作の完了による自動遷移は、常に1ステップだけにするためのゲート。
+// 保存時は「描画時の進展検知」と「ダイアログを閉じたときの判定」の
+// 両方が同じ完了を検知しうるため、先に遷移を予約した経路だけが進め、
+// もう一方は予約に失敗して何もしない。これが無いと、遷移先ステップの
+// 基準スナップショットを取り直す前に2回目の遷移が走り、
+// 既存データがあるステップを飛ばしてしまう。
+export function createTutorialAdvanceGate() {
+  return { scheduledFromIndex: -1 };
+}
+
+// fromIndex からの自動遷移を予約できたら true。既に同じステップから
+// 遷移が予約されている場合は false を返し、二重遷移を防ぐ。
+export function claimTutorialAdvance(gate, fromIndex) {
+  if (!gate || !Number.isInteger(fromIndex) || fromIndex < 0) return false;
+  if (gate.scheduledFromIndex === fromIndex) return false;
+  gate.scheduledFromIndex = fromIndex;
+  return true;
+}
+
+// 遷移を実行した（または取りやめた）ら予約を解き、
+// 次のステップからの自動遷移を受け付けられるようにする。
+export function releaseTutorialAdvance(gate, fromIndex) {
+  if (gate && gate.scheduledFromIndex === fromIndex) {
+    gate.scheduledFromIndex = -1;
+  }
+}
+
+// ハイライト対象の選択。実操作ステップでは操作すべきボタン自体だけを対象にし、
+// ボタンが見つからない場合はセクション全体の大きな枠を出さず、
+// 吹き出しのみ表示する。説明のみのステップはセクションを対象にする。
 export function chooseTutorialHighlightTarget(step, { actionButton = null, section = null } = {}) {
-  if (step?.action && actionButton) return { element: actionButton, kind: "button" };
+  if (step?.action) {
+    return actionButton
+      ? { element: actionButton, kind: "button" }
+      : { element: null, kind: "none" };
+  }
   if (section) return { element: section, kind: "section" };
   return { element: null, kind: "none" };
+}
+
+// 実操作ステップで案内できるボタンが無いとき、吹き出しに添える一文。
+// 既に作成済みで実操作が不要な場合も、スキップで進めることを伝える。
+export function tutorialNoTargetNote(step) {
+  if (!step?.action) return "";
+  if (step.action === "record") {
+    return "※案内できるタスクが見つかりませんでした。今は勉強しない場合は「今は勉強しない」で進んでください。";
+  }
+  return "※案内できるボタンが見つかりませんでした。既に作成済みの場合は「このステップを飛ばす」で進んでください。";
 }
 
 // ツアー中に作ったものを特定するためのID一覧。
@@ -328,7 +369,7 @@ export function tutorialCreatedIds(baselineIds, state) {
 // 実操作ステップのボタン対象候補を優先順に返す。
 // 優先順位は「ツアー中に作ったもの（最後に作ったもの優先）」→
 // 「既存のもののうち最も新しいもの」。候補が無ければ空配列を返し、
-// 呼び出し側でセクション表示にフォールバックする。
+// 呼び出し側ではハイライトを出さず吹き出しのみ表示する。
 // エンティティには作成日時が無くIDもランダムなため、「新しいもの」は
 // 作成時に末尾へ追加される配列の並び順（末尾側ほど新しい）で判定する。
 export function chooseTutorialActionTargets(action, createdIds, state, today) {

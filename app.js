@@ -1,6 +1,6 @@
-import { firebaseConfig } from "./firebase-config.js?v=59";
-import { initializeAnalytics } from "./modules/analytics.js?v=59";
-import { deleteFirestoreAccountData } from "./modules/account-data.js?v=59";
+import { firebaseConfig } from "./firebase-config.js?v=60";
+import { initializeAnalytics } from "./modules/analytics.js?v=60";
+import { deleteFirestoreAccountData } from "./modules/account-data.js?v=60";
 import {
   addMonths,
   dateKey,
@@ -10,7 +10,7 @@ import {
   getWeekStart,
   getWeekday,
   shiftDate,
-} from "./modules/date-utils.js?v=59";
+} from "./modules/date-utils.js?v=60";
 import {
   emptyState,
   MAX_PERIOD_COUNT,
@@ -39,15 +39,15 @@ import {
   shouldShowTaskInPast,
   shouldShowTaskInToday,
   getLapProgress,
-} from "./modules/state-model.js?v=59";
+} from "./modules/state-model.js?v=60";
 import {
   commitStudyRecordChanges,
   getStudyRecordDocuments,
   hydrateStudyRecords,
   syncStudyRecordDocuments,
   stripStudyRecords,
-} from "./modules/study-records.js?v=59";
-import { getDurationSeconds } from "./modules/study-time.js?v=59";
+} from "./modules/study-records.js?v=60";
+import { getDurationSeconds } from "./modules/study-time.js?v=60";
 import {
   TUTORIAL_COLOR_LEGEND,
   TUTORIAL_FAQS,
@@ -56,7 +56,10 @@ import {
   shouldOfferTutorial,
   chooseTutorialActionTargets,
   chooseTutorialHighlightTarget,
+  claimTutorialAdvance,
+  createTutorialAdvanceGate,
   createTutorialPendingAction,
+  releaseTutorialAdvance,
   isTutorialRecordWaitingPhase,
   shouldStartTutorialRecordingAtTaskSelect,
   tutorialActionCompleted,
@@ -65,11 +68,12 @@ import {
   tutorialEntityIds,
   tutorialRecordHighlightKind,
   tutorialRecordPhase,
+  tutorialNoTargetNote,
   tutorialSnapshot,
   tutorialStepIndexAfterRecord,
-} from "./modules/tutorial.js?v=59";
-import { hasAdminRole } from "./modules/admin-access.js?v=59";
-import { APP_VERSION, decideVersionAction } from "./modules/app-version.js?v=59";
+} from "./modules/tutorial.js?v=60";
+import { hasAdminRole } from "./modules/admin-access.js?v=60";
+import { APP_VERSION, decideVersionAction } from "./modules/app-version.js?v=60";
 
 const LEGACY_STORAGE_KEY = "study-agile-state-v1";
 const STORAGE_KEY_PREFIX = "study-agile-state-v1:";
@@ -548,7 +552,9 @@ let tutorialStepIndex = -1;
 let tutorialPendingAction = null;
 let tutorialBaselineIds = null;
 let tutorialStepBaseline = null;
-let tutorialAutoAdvanceFromIndex = -1;
+// 自動遷移の二重予約防止。描画時検知とダイアログ終了時判定の
+// どちらか先に予約した経路だけが1ステップ進める。
+const tutorialAdvanceGate = createTutorialAdvanceGate();
 let helpSlideIndex = 0;
 let rejectedGoogleAuthUserId = "";
 function createId() {
@@ -5383,15 +5389,16 @@ function maybeAutoAdvanceTutorial() {
   const step = TUTORIAL_STEPS[tutorialStepIndex];
   if (!step || document.querySelector("dialog[open]")) return;
   if (!tutorialActionAlreadyCompleted(step)) return;
-  if (tutorialAutoAdvanceFromIndex === tutorialStepIndex) return;
-  tutorialAutoAdvanceFromIndex = tutorialStepIndex;
+  const fromIndex = tutorialStepIndex;
+  // ダイアログ終了時の判定が既に遷移を予約していたら、こちらは進めない。
+  if (!claimTutorialAdvance(tutorialAdvanceGate, fromIndex)) return;
   elements.tutorialCard.hidden = true;
   elements.tutorialHighlight.hidden = true;
   window.setTimeout(() => {
-    const fromIndex = tutorialAutoAdvanceFromIndex;
-    tutorialAutoAdvanceFromIndex = -1;
+    releaseTutorialAdvance(tutorialAdvanceGate, fromIndex);
     if (tutorialStepIndex !== fromIndex) return;
     tutorialPendingAction = null;
+    // 遷移先ステップでは表示時点の状態を基準に取り直すため、基準を捨てる。
     tutorialStepBaseline = null;
     tutorialStepIndex += 1;
     renderTutorialStepWhenDialogsClosed();
@@ -5474,11 +5481,16 @@ function renderTutorialStep() {
   card.querySelector("[data-tutorial-step-count]").textContent =
     `使い方ツアー ${tutorialStepIndex + 1} / ${TUTORIAL_STEPS.length}`;
   card.querySelector("[data-tutorial-step-title]").textContent = step.title;
+  const targetButton = step.action ? tutorialActionButton(step) : null;
+  const baseBody = (recordPhase && TUTORIAL_RECORD_PHASES[recordPhase]?.body) || step.body;
+  // 案内できるボタンが無い実操作ステップは、大きな枠を出さず吹き出しのみで
+  // 理由とスキップ導線を伝える。
+  const noTargetNote = step.action && !targetButton ? tutorialNoTargetNote(step) : "";
   card.querySelector("[data-tutorial-step-body]").textContent =
-    (recordPhase && TUTORIAL_RECORD_PHASES[recordPhase]?.body) || step.body;
+    noTargetNote ? `${baseBody} ${noTargetNote}` : baseBody;
   const actionButton = card.querySelector("[data-tutorial-action]");
   // 記録ビューの中では吹き出しのボタンではなく、ハイライトした実ボタンを押してもらう。
-  const actionAvailable = Boolean(step.action && tutorialActionButton(step)
+  const actionAvailable = Boolean(step.action && targetButton
     && (!recordPhase || recordPhase === "menu"));
   actionButton.hidden = !actionAvailable;
   if (actionAvailable) actionButton.textContent = tutorialActionLabel(step);
@@ -5658,11 +5670,18 @@ document.addEventListener("close", (event) => {
     { hasActivePool: state.pools.some((pool) => pool.status === "active") },
   );
   if (!pending) return;
+  const fromIndex = tutorialStepIndex;
+  const willAdvance = advance || (pending.kind === "record" && completed);
+  // 描画時検知が既に同じステップからの遷移を予約していたら二重に進めない。
+  // （保存時はダイアログを閉じた直後の render() でも完了を検知するため。）
+  if (willAdvance && !claimTutorialAdvance(tutorialAdvanceGate, fromIndex)) return;
   tutorialPendingAction = null;
   // 遷移までの間にセクション全体の枠が残らないよう、先に隠す。
   elements.tutorialCard.hidden = true;
   elements.tutorialHighlight.hidden = true;
   window.setTimeout(() => {
+    if (willAdvance) releaseTutorialAdvance(tutorialAdvanceGate, fromIndex);
+    if (tutorialStepIndex !== fromIndex) return;
     if (pending.kind === "record") {
       tutorialStepIndex = tutorialStepIndexAfterRecord(
         TUTORIAL_STEPS,
@@ -5672,6 +5691,8 @@ document.addEventListener("close", (event) => {
     } else if (advance) {
       tutorialStepIndex += 1;
     }
+    // 遷移先では表示時点の状態を基準に取り直す。既存データや前のステップの
+    // 進展で、遷移先が勝手に完了扱いにならないようにする。
     if (advance || pending.kind === "record") tutorialStepBaseline = null;
     renderTutorialStepWhenDialogsClosed();
   }, 50);
@@ -5689,6 +5710,7 @@ function startTutorial() {
   tutorialStepIndex = 0;
   tutorialPendingAction = null;
   tutorialStepBaseline = null;
+  tutorialAdvanceGate.scheduledFromIndex = -1;
   tutorialBaselineIds = tutorialEntityIds(state);
   render();
   renderTutorialStep();
@@ -5699,6 +5721,7 @@ function endTutorial({ openHelp = false } = {}) {
   tutorialStepIndex = -1;
   tutorialPendingAction = null;
   tutorialStepBaseline = null;
+  tutorialAdvanceGate.scheduledFromIndex = -1;
   tutorialBaselineIds = null;
   elements.tutorialCard.hidden = true;
   elements.tutorialHighlight.hidden = true;

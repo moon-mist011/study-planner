@@ -15,7 +15,10 @@ import {
   chooseTutorialActionTargets,
   chooseTutorialCreatedTarget,
   chooseTutorialHighlightTarget,
+  claimTutorialAdvance,
+  createTutorialAdvanceGate,
   createTutorialPendingAction,
+  releaseTutorialAdvance,
   isTutorialRecordWaitingPhase,
   shouldStartTutorialRecordingAtTaskSelect,
   shouldOfferTutorial,
@@ -23,6 +26,7 @@ import {
   tutorialDialogCloseOutcome,
   tutorialCreatedIds,
   tutorialEntityIds,
+  tutorialNoTargetNote,
   tutorialRecordHighlightKind,
   tutorialRecordPhase,
   tutorialSnapshot,
@@ -145,7 +149,7 @@ test("help and tour UI are wired into the menu and entry points", () => {
   assert.ok((appSource.match(/maybeOfferTutorial\(\);/g) || []).length >= 4);
   assert.match(cssSource, /\.tutorial-card \{[^}]*position: fixed;/);
   assert.match(cssSource, /\.tutorial-highlight \{[^}]*pointer-events: none;/);
-  assert.match(swSource, /study-agile-v59/);
+  assert.match(swSource, /study-agile-v60/);
   assert.match(swSource, /modules\/tutorial\.js/);
 });
 
@@ -159,10 +163,11 @@ test("tutorial highlight prefers the action button over the section", () => {
     chooseTutorialHighlightTarget(actionStep, { actionButton: button, section }),
     { element: button, kind: "button" },
   );
-  // ボタンが見つからない実操作ステップはセクションにフォールバックする。
+  // ボタンが見つからない実操作ステップは、セクション全体の大きな枠を
+  // 出さず、ハイライトなし（吹き出しのみ）にする。
   assert.deepEqual(
     chooseTutorialHighlightTarget(actionStep, { actionButton: null, section }),
-    { element: section, kind: "section" },
+    { element: null, kind: "none" },
   );
   // 説明のみのステップはセクションを対象にする。
   assert.deepEqual(
@@ -547,4 +552,83 @@ test("tour recording starts at task select unless measuring or paused", () => {
     }),
     false,
   );
+});
+
+test("auto-advance moves only one step even when both paths detect completion", () => {
+  // 既存データがある状態でツアーを再実行するケース。
+  const existing = {
+    ...emptyState(),
+    events: [{ id: "old-event" }],
+    goals: [{ id: "old-goal" }],
+    pools: [{ id: "old-pool", status: "active" }],
+    tasks: [{ id: "old-task" }],
+  };
+  const eventStepIndex = TUTORIAL_STEPS.findIndex((step) => step.id === "event");
+  const goalStep = TUTORIAL_STEPS[eventStepIndex + 1];
+  assert.equal(goalStep.id, "goal");
+
+  // イベントを保存すると、描画時検知とダイアログ終了時判定の両方が
+  // 同じ完了を検知するが、遷移を予約できるのは先の経路だけ。
+  const gate = createTutorialAdvanceGate();
+  assert.equal(claimTutorialAdvance(gate, eventStepIndex), true);
+  assert.equal(claimTutorialAdvance(gate, eventStepIndex), false);
+
+  // 遷移先（長期計画ステップ）では、表示時点の状態を基準に取り直すため、
+  // 既存の長期計画があっても完了扱いにはならない。
+  const afterEvent = { ...existing, events: [...existing.events, { id: "new-event" }] };
+  const goalBaseline = tutorialSnapshot(afterEvent);
+  assert.equal(
+    tutorialActionCompleted("goal", goalBaseline, tutorialSnapshot(afterEvent)),
+    false,
+  );
+  assert.equal(
+    tutorialDialogCloseOutcome(goalStep, null, goalBaseline, tutorialSnapshot(afterEvent), {})
+      .advance,
+    false,
+  );
+
+  // 遷移を実行して予約を解けば、次のステップからの遷移は受け付ける。
+  releaseTutorialAdvance(gate, eventStepIndex);
+  assert.equal(claimTutorialAdvance(gate, eventStepIndex + 1), true);
+  // 別のステップの予約は、前のステップの解放では消えない。
+  releaseTutorialAdvance(gate, eventStepIndex);
+  assert.equal(claimTutorialAdvance(gate, eventStepIndex + 1), false);
+});
+
+test("pool creation advances to today's task step without skipping it", () => {
+  const existing = {
+    ...emptyState(),
+    goals: [{ id: "old-goal" }],
+    tasks: [{ id: "old-task" }],
+  };
+  const poolStepIndex = TUTORIAL_STEPS.findIndex((step) => step.id === "pool");
+  const taskStep = TUTORIAL_STEPS[poolStepIndex + 1];
+  assert.equal(taskStep.id, "pool-task");
+
+  const gate = createTutorialAdvanceGate();
+  assert.equal(claimTutorialAdvance(gate, poolStepIndex), true);
+  assert.equal(claimTutorialAdvance(gate, poolStepIndex), false);
+
+  // 遷移先ではプール作成後の状態が基準になるため、既存タスクがあっても
+  // 今日のToDoステップは完了扱いにならない。
+  const afterPool = {
+    ...existing,
+    pools: [{ id: "new-pool", goalId: "old-goal", status: "active" }],
+  };
+  const taskBaseline = tutorialSnapshot(afterPool);
+  assert.equal(
+    tutorialDialogCloseOutcome(taskStep, null, taskBaseline, tutorialSnapshot(afterPool), {
+      hasActivePool: true,
+    }).advance,
+    false,
+  );
+});
+
+test("no-target note explains skipping when no button can be guided", () => {
+  const poolStep = TUTORIAL_STEPS.find((step) => step.id === "pool");
+  assert.match(tutorialNoTargetNote(poolStep), /このステップを飛ばす/);
+  const recordStep = TUTORIAL_STEPS.find((step) => step.id === "record");
+  assert.match(tutorialNoTargetNote(recordStep), /今は勉強しない/);
+  const explainStep = TUTORIAL_STEPS.find((step) => !step.action);
+  assert.equal(tutorialNoTargetNote(explainStep), "");
 });

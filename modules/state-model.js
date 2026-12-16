@@ -1,4 +1,4 @@
-import { formatSubmissionDate, getWeekStart, shiftDate } from "./date-utils.js?v=59";
+import { formatSubmissionDate, getWeekStart, shiftDate } from "./date-utils.js?v=60";
 
 export const MAX_SUBJECTS = 30;
 export const MAX_SUBJECT_LENGTH = 40;
