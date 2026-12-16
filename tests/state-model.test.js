@@ -2,6 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
+  getGoalOverdueStage,
+  getPoolDisplayPlacement,
+  getScheduleOverdueStage,
+  getTaskOverdueStage,
+  isPoolIncomplete,
   isOverdueUnsubmittedSchedule,
   isOverdueUnsubmittedSubmission,
   isPastQuizSchedule,
@@ -97,7 +102,7 @@ test("task cards contain lap progress bar and always-available completion contro
   assert.match(appSource, /recordedOnTargetDate < Number\(task\.minimum \|\| 0\)/);
   assert.match(appSource, /task\.dailyTodo\s*\n?\s*\? true/);
   const cssSource = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
-  assert.match(cssSource, /\.past-events-container, \.past-daily-todos, \.past-schedules \{[^}]*margin: 12px 0 0;/);
+  assert.match(cssSource, /\.past-events-container, \.past-daily-todos, \.past-schedules, \.past-pool-group \{[^}]*margin: 12px 0 0;/);
   assert.match(cssSource, /\.past-schedule-summary \{[^}]*min-height: 44px;/);
   assert.match(cssSource, /\.task-main \{[^}]*flex: 1 1 100%;/);
   assert.match(cssSource, /\.task-lap-progress \{[^}]*width: 100%;[^}]*max-width: none;/);
@@ -412,4 +417,95 @@ test("overdue unsubmitted submission schedules are visibly blue in the schedule 
   assert.match(cssSource, /\.quiz-card\.submission-overdue, \.quiz-card\.completed\.submission-overdue \{[^}]*background: #f1f7ff;/);
   // 今日のToDoカードは薄青のまま
   assert.match(cssSource, /\.task-card\.submission-overdue, \.task-card\.done\.submission-overdue \{[^}]*background: #f1f7ff;/);
+});
+
+test("goal submissions turn pale blue after the deadline and blue after the submission date", () => {
+  const pools = [{ id: "pool-2", sourceGoalId: "g1", deadline: "2026-12-20" }];
+  const schedule = { sourceGoalId: "g1", kind: "submission", date: "2026-12-20", deadline: "2026-12-15" };
+
+  // 期限日前は色なし、期限日を過ぎて提出日まではさらに薄い青、提出日を過ぎたら通常の薄青
+  assert.equal(getScheduleOverdueStage(schedule, [], pools, "2026-12-15"), "none");
+  assert.equal(getScheduleOverdueStage(schedule, [], pools, "2026-12-16"), "deadline");
+  assert.equal(getScheduleOverdueStage(schedule, [], pools, "2026-12-20"), "deadline");
+  assert.equal(getScheduleOverdueStage(schedule, [], pools, "2026-12-21"), "submission");
+  // 完了済みでも未提出なら対象、提出済みは対象外
+  assert.equal(getScheduleOverdueStage(schedule, [{ sourceGoalId: "g1", completed: true }], pools, "2026-12-16"), "deadline");
+  assert.equal(getScheduleOverdueStage(schedule, [{ sourceGoalId: "g1", submitted: true }], pools, "2026-12-16"), "none");
+  // 期限日と提出日が同じ、または期限日未設定なら中間段階なし
+  assert.equal(getScheduleOverdueStage({ ...schedule, deadline: "2026-12-20" }, [], pools, "2026-12-20"), "none");
+  assert.equal(getScheduleOverdueStage({ ...schedule, deadline: "" }, [], pools, "2026-12-16"), "none");
+
+  const state = {
+    pools,
+    quizzes: [],
+    goals: [{ id: "g1", deadline: "2026-12-15", submissionDate: "2026-12-20" }],
+  };
+  const task = { id: "task-1", poolId: "pool-2", sourceGoalId: "g1", date: "2026-12-16" };
+  assert.equal(getTaskOverdueStage(task, state, "2026-12-15"), "none");
+  assert.equal(getTaskOverdueStage(task, state, "2026-12-16"), "deadline");
+  assert.equal(getTaskOverdueStage(task, state, "2026-12-21"), "submission");
+  assert.equal(getTaskOverdueStage({ ...task, submitted: true }, state, "2026-12-21"), "none");
+  assert.equal(isOverdueUnsubmittedSubmission(task, state, "2026-12-16"), false);
+  assert.equal(isOverdueUnsubmittedSubmission(task, state, "2026-12-21"), true);
+
+  const cssSource = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  // 中間段階は通常の薄青よりさらに薄く、完了時も優先される
+  assert.match(cssSource, /\.quiz-card\.submission-deadline-overdue, \.quiz-card\.completed\.submission-deadline-overdue \{[^}]*background: #f7faff;/);
+  assert.match(cssSource, /\.task-card\.submission-deadline-overdue, \.task-card\.done\.submission-deadline-overdue \{[^}]*background: #f7faff;/);
+});
+
+test("previous week incomplete pools stay on top and older pools move to the past", () => {
+  // 2026-12-16（水）。今週は12/13(日)始まり、前週は12/6〜12/12
+  const today = "2026-12-16";
+  const current = { id: "cur", start: "2026-12-13", end: "2026-12-19", target: 10, completed: 0 };
+  const future = { id: "fut", start: "2026-12-20", end: "2026-12-26", target: 10, completed: 0 };
+  const thisWeekEnded = { id: "twe", start: "2026-12-13", end: "2026-12-15", target: 10, completed: 0 };
+  const prevIncomplete = { id: "prev", start: "2026-12-06", end: "2026-12-12", target: 10, completed: 4 };
+  const prevComplete = { id: "prev-done", start: "2026-12-06", end: "2026-12-12", target: 10, completed: 10 };
+  const prevTaskLeft = { id: "prev-task", start: "2026-12-06", end: "2026-12-12", target: 10, completed: 10 };
+  const older = { id: "old", start: "2026-11-29", end: "2026-12-05", target: 10, completed: 0 };
+  const tasks = [{ poolId: "prev-task", completed: false, status: "active" }];
+
+  assert.equal(getPoolDisplayPlacement(current, tasks, today), "current");
+  assert.equal(getPoolDisplayPlacement(future, tasks, today), "current");
+  assert.equal(getPoolDisplayPlacement(thisWeekEnded, tasks, today), "current");
+  assert.equal(getPoolDisplayPlacement(prevIncomplete, tasks, today), "previous-incomplete");
+  assert.equal(getPoolDisplayPlacement(prevComplete, tasks, today), "past");
+  // 目標量に達していても未完了タスクが残っていれば未完了扱い
+  assert.equal(isPoolIncomplete(prevTaskLeft, tasks), true);
+  assert.equal(getPoolDisplayPlacement(prevTaskLeft, tasks, today), "previous-incomplete");
+  assert.equal(isPoolIncomplete(prevComplete, tasks), false);
+  // 前々週以前は未完了でも過去へ
+  assert.equal(getPoolDisplayPlacement(older, tasks, today), "past");
+  assert.equal(getPoolDisplayPlacement({ id: "no-end" }, tasks, today), "current");
+
+  const appSource = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+  const htmlSource = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const cssSource = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  // 過去のプール欄は無く、前週未完了プールが週間プールの先頭に青く出る
+  assert.doesNotMatch(htmlSource, /past-pool-list|過去のプール/);
+  assert.match(appSource, /\[\.\.\.previousIncompletePools, \.\.\.currentPools\]/);
+  assert.match(cssSource, /\.pool-card\.previous-incomplete \{[^}]*background: #f1f7ff;/);
+});
+
+test("goal cards turn pale blue after the deadline and blue after the submission date", () => {
+  const goal = { id: "g1", deadline: "2026-12-15", submissionDate: "2026-12-20" };
+  assert.equal(getGoalOverdueStage(goal, [], [], "2026-12-15"), "none");
+  assert.equal(getGoalOverdueStage(goal, [], [], "2026-12-16"), "deadline");
+  assert.equal(getGoalOverdueStage(goal, [], [], "2026-12-20"), "deadline");
+  assert.equal(getGoalOverdueStage(goal, [], [], "2026-12-21"), "submission");
+  // 提出済みは対象外
+  assert.equal(getGoalOverdueStage(goal, [{ sourceGoalId: "g1", submitted: true }], [], "2026-12-21"), "none");
+  // 期限日と提出日が同じ／期限日未設定なら中間段階なし
+  assert.equal(getGoalOverdueStage({ ...goal, deadline: "2026-12-20" }, [], [], "2026-12-20"), "none");
+  assert.equal(getGoalOverdueStage({ ...goal, deadline: "" }, [], [], "2026-12-21"), "submission");
+  // 提出日が無く期限日だけなら、期限日を過ぎたら通常の薄青
+  assert.equal(getGoalOverdueStage({ id: "g2", deadline: "2026-12-15", submissionDate: "" }, [], [], "2026-12-15"), "none");
+  assert.equal(getGoalOverdueStage({ id: "g2", deadline: "2026-12-15", submissionDate: "" }, [], [], "2026-12-16"), "submission");
+  assert.equal(getGoalOverdueStage({ id: "g3" }, [], [], "2026-12-16"), "none");
+  assert.equal(getGoalOverdueStage(null, [], [], "2026-12-16"), "none");
+
+  const cssSource = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  assert.match(cssSource, /\.goal-card\.submission-deadline-overdue \{[^}]*background: #f7faff;/);
+  assert.match(cssSource, /\.goal-card\.submission-overdue \{[^}]*background: #f1f7ff;/);
 });

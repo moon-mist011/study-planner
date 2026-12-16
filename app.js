@@ -16,8 +16,10 @@ import {
   MAX_PERIOD_COUNT,
   MAX_SUBJECT_LENGTH,
   MAX_SUBJECTS,
-  isOverdueUnsubmittedSchedule,
-  isOverdueUnsubmittedSubmission,
+  getGoalOverdueStage,
+  getPoolDisplayPlacement,
+  getScheduleOverdueStage,
+  getTaskOverdueStage,
   isPastQuizSchedule,
   isSubmittedSchedule,
   isSubmissionTask,
@@ -395,8 +397,6 @@ const elements = {
   quizDialog: document.querySelector("#quiz-dialog"),
   pools: document.querySelector("#pool-list"),
   poolsEmpty: document.querySelector("#pool-empty"),
-  pastPoolsSection: document.querySelector("#past-pools"),
-  pastPools: document.querySelector("#past-pool-list"),
   goalDialog: document.querySelector("#goal-dialog"),
   poolDialog: document.querySelector("#pool-dialog"),
   taskDialog: document.querySelector("#task-dialog"),
@@ -1875,7 +1875,7 @@ function renderTaskCard(task) {
   const completed = isTaskCompletedOnDate(task, today);
   const completeLabel = completed ? "記録済み" : "実績を記録";
   const submission = isSubmissionTask(task, state);
-  const overdueSubmission = isOverdueUnsubmittedSubmission(task, state, today);
+  const overdueStage = getTaskOverdueStage(task, state, today);
   const isToday = task.dailyTodo || task.date === today;
   const recorded = isToday ? getTaskStudyRecordOnDate(task, today).amount : task.actual || 0;
   const completionLabel = isToday ? "今日の実施量" : "累計";
@@ -1943,7 +1943,7 @@ function renderTaskCard(task) {
        <button class="text-button" type="button" data-edit-today-record="${escapeHtml(task.id)}">既存記録を修正</button>`
     : "";
   const taskActions = `${task.status === "closed" ? "" : `<button class="text-button icon-action" type="button" data-edit-task="${escapeHtml(task.id)}" aria-label="タスクを編集" title="編集">${ICONS.edit}</button>`}${deleteDailyTaskButton}${carryButtons}${submissionButton}${directCompleteButton}${completedRecordActions}${completed || task.status === "closed" ? "" : `<button class="task-complete" type="button" data-complete-task="${escapeHtml(task.id)}">${completeLabel}</button>`}`;
-  return `<article class="task-card${completed ? " done" : ""}${isPast && !completed && task.status !== "closed" ? " past-uncompleted" : ""}${overdueSubmission ? " submission-overdue" : ""}">
+  return `<article class="task-card${completed ? " done" : ""}${isPast && !completed && task.status !== "closed" ? " past-uncompleted" : ""}${overdueStage === "submission" ? " submission-overdue" : overdueStage === "deadline" ? " submission-deadline-overdue" : ""}">
     <div class="task-card-summary">
       <div class="task-main">
         <button class="card-title detail-title" type="button" data-task-details="${escapeHtml(task.id)}" aria-label="${escapeHtml(title)}の詳細を表示">${escapeHtml(title)}</button>
@@ -2146,7 +2146,8 @@ function renderGoalCard(goal) {
   const poolButton = state.pools.some((pool) => pool.goalId === goal.id && pool.status === "active")
     ? ""
     : `<button class="text-button" type="button" data-add-pool="${escapeHtml(goal.id)}">＋ 週間プールに追加</button>`;
-      return `<article class="goal-card">
+  const overdueStage = getGoalOverdueStage(goal, state.tasks, state.pools, today);
+      return `<article class="goal-card${overdueStage === "submission" ? " submission-overdue" : overdueStage === "deadline" ? " submission-deadline-overdue" : ""}">
     <div class="goal-card-summary">
       <div class="card-top"><div><button class="card-title detail-title" type="button" data-goal-details="${escapeHtml(goal.id)}" aria-label="${escapeHtml(goal.title)}の詳細を表示">${escapeHtml(goal.title)}</button></div>
         <span class="badge${percent === 100 ? " complete" : ""}">${status}</span>
@@ -2173,6 +2174,7 @@ function getScheduledQuizzes() {
       title: goal.title,
       subject: goal.subject,
       date: goal.submissionDate,
+      deadline: goal.deadline || "",
       scope: formatSubmissionDate(goal.submissionDate),
       period: null,
       eventId: goal.eventId,
@@ -2186,8 +2188,9 @@ function renderQuizCard(quiz, { past = false } = {}) {
   const matchingPool = findSchedulePool(quiz);
   const completedTask = isScheduleComplete(quiz);
   const hasTodayTask = hasScheduleTaskToday(quiz);
-  const overdueSubmission = !past
-    && isOverdueUnsubmittedSchedule(quiz, state.tasks, state.pools, today);
+  const overdueStage = past
+    ? "none"
+    : getScheduleOverdueStage(quiz, state.tasks, state.pools, today);
   // 過去の小テストには「週間プールへ」「今日のToDoへ」を出さない
   const poolButton = past || matchingPool || completedTask
     ? ""
@@ -2199,7 +2202,7 @@ function renderQuizCard(quiz, { past = false } = {}) {
        ${past || completedTask || hasTodayTask ? "" : `<button class="text-button" type="button" data-add-quiz-task="${escapeHtml(quiz.id)}">今日のToDoへ</button>`}
        <button class="text-button icon-action" type="button" data-duplicate-quiz="${escapeHtml(quiz.id)}" aria-label="予定を複製" title="複製">${ICONS.copy}</button>
        <button class="text-button icon-action delete-button" type="button" data-delete-quiz="${escapeHtml(quiz.id)}" aria-label="予定を削除" title="削除">${ICONS.trash}</button>`;
-  return `<article class="quiz-card${completedTask ? " completed" : ""}${overdueSubmission ? " submission-overdue" : ""}">
+  return `<article class="quiz-card${completedTask ? " completed" : ""}${overdueStage === "submission" ? " submission-overdue" : overdueStage === "deadline" ? " submission-deadline-overdue" : ""}">
     <div class="quiz-card-summary">
       <div class="quiz-info">
         <button class="card-title detail-title" type="button" data-quiz-details="${escapeHtml(quiz.sourceGoalId || quiz.id)}" data-quiz-source="${quiz.sourceGoalId ? "goal" : "quiz"}" aria-label="${escapeHtml(quiz.title || "小テスト・提出物")}の詳細を表示">${escapeHtml(quiz.title || "小テスト・提出物")}</button>
@@ -2585,20 +2588,20 @@ function getPoolReturnDestination(pool) {
 }
 
 function renderPools() {
-  const pastPoolThreshold = shiftDate(today, -7);
-  const currentPools = state.pools.filter((pool) => !pool.end || pool.end >= today)
+  // 前週の未完了プールは青くして週間プールの一番上に表示する。
+  // 前週の完了プールと前々週以前のプールは過去セクションへ移す。
+  const previousIncompletePools = state.pools
+    .filter((pool) => getPoolDisplayPlacement(pool, state.tasks, today) === "previous-incomplete")
     .filter((pool) => matchesSubjectFilter("pools", pool.subject))
     .sort((a, b) => a.start.localeCompare(b.start));
-  const recentlyExpiredPools = state.pools.filter((pool) => pool.end && pool.end < today && pool.end >= pastPoolThreshold)
+  const currentPools = state.pools
+    .filter((pool) => getPoolDisplayPlacement(pool, state.tasks, today) === "current")
     .filter((pool) => matchesSubjectFilter("pools", pool.subject))
     .sort((a, b) => a.start.localeCompare(b.start));
-  const pastPools = state.pools.filter((pool) => pool.end && pool.end < pastPoolThreshold)
-    .filter((pool) => matchesSubjectFilter("pools", pool.subject))
-    .sort((a, b) => a.start.localeCompare(b.start));
-  const pools = [...currentPools, ...recentlyExpiredPools];
+  const pools = [...previousIncompletePools, ...currentPools];
   elements.poolsEmpty.hidden = pools.length > 0;
   if (!elements.poolsEmpty.hidden) {
-    const hasAnyUnfilteredPool = state.pools.some((pool) => (!pool.end || pool.end >= today));
+    const hasAnyUnfilteredPool = state.pools.some((pool) => getPoolDisplayPlacement(pool, state.tasks, today) !== "past");
     if (hasAnyUnfilteredPool) {
       elements.poolsEmpty.innerHTML = '<p class="empty-title">表示中の科目の週間プールはありません</p><p>科目フィルターを変更すると、ほかの週間プールを表示できます。</p>';
     } else if (state.events.length === 0) {
@@ -2610,8 +2613,6 @@ function renderPools() {
     }
   }
   elements.pools.innerHTML = pools.map((pool) => renderPoolCard(pool)).join("");
-  elements.pastPoolsSection.hidden = pastPools.length === 0;
-  elements.pastPools.innerHTML = pastPools.map((pool) => renderPoolCard(pool)).join("");
 }
 
 function renderPoolCard(pool) {
@@ -2632,7 +2633,8 @@ function renderPoolCard(pool) {
     : `<span class="badge">終了</span>`;
   const poolDescription = `${escapeHtml(pool.goalTitle || "長期計画")}から`;
   const deadline = pool.deadline ? ` ・ 提出 ${formatDate(pool.deadline)}` : "";
-  return `<article class="pool-card">
+  const previousIncomplete = getPoolDisplayPlacement(pool, state.tasks, today) === "previous-incomplete";
+  return `<article class="pool-card${previousIncomplete ? " previous-incomplete" : ""}">
       <div class="card-top"><div><button class="card-title detail-title" type="button" data-pool-details="${escapeHtml(pool.id)}" aria-label="${escapeHtml(pool.title)}の詳細を表示">${escapeHtml(pool.title)}</button><p class="card-subtitle">${escapeHtml(pool.subject || "科目未設定")} ・ ${poolDescription}${deadline}</p></div>
         <span class="badge${remaining === 0 ? " complete" : ""}">${remaining === 0 ? "達成" : `残り ${remaining} ${escapeHtml(pool.unit)}`}</span>
       </div>
@@ -5004,7 +5006,9 @@ const pastScheduleContainer = document.createElement("div");
 pastScheduleContainer.className = "past-schedules";
 const pastDailyContainer = document.createElement("div");
 pastDailyContainer.className = "past-daily-todos";
-pastEventsContainer.after(pastDailyContainer, pastScheduleContainer);
+const pastPoolContainer = document.createElement("div");
+pastPoolContainer.className = "past-pool-group";
+pastEventsContainer.after(pastDailyContainer, pastScheduleContainer, pastPoolContainer);
 
 function isScheduleTask(task) {
   const pool = state.pools.find((item) => item.id === task.poolId);
@@ -5090,6 +5094,21 @@ function renderPastSection() {
     <div class="past-schedule-body">${scheduleTasks.length || pastQuizSchedules.length || pastSubmittedSchedules.length
       ? `${scheduleTasks.map(renderTaskCard).join("")}${pastQuizSchedules.map((quiz) => renderQuizCard(quiz, { past: true })).join("")}${pastSubmittedSchedules.map((quiz) => renderQuizCard(quiz, { past: true })).join("")}`
       : '<p class="muted-empty">過去の小テスト・提出物はありません。</p>'}</div>
+  </details>`;
+
+  // 前週の完了プールと前々週以前のプールは、過去セクションのプール欄に表示する。
+  const pastPools = state.pools
+    .filter((pool) => getPoolDisplayPlacement(pool, state.tasks, today) === "past")
+    .filter((pool) => matchesSubjectFilter("past", pool.subject))
+    .sort((a, b) => (b.end || "").localeCompare(a.end || "") || (b.start || "").localeCompare(a.start || ""));
+
+  pastPoolContainer.innerHTML = `<details data-past-group="pools"${openPastGroups.has("pools") ? " open" : ""}>
+    <summary class="past-schedule-summary">
+      <h3 class="past-list-heading">週間プール</h3>
+    </summary>
+    <div class="past-schedule-body">${pastPools.length
+      ? pastPools.map((pool) => renderPoolCard(pool)).join("")
+      : '<p class="muted-empty">過去の週間プールはありません。</p>'}</div>
   </details>`;
 }
 

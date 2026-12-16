@@ -95,7 +95,6 @@ h2 { margin: 0; font-size: 18px; letter-spacing: -.35px; }
 .past-expand-hint { margin: 5px 0 0; color: #7b818a; font-size: 10px; }
 .past-list-heading { margin: 20px 0 10px; font-size: 13px; }
 .past-list-heading.first { margin-top: 0; }
-.past-pools { margin-top: 20px; padding-top: 17px; border-top: 1px solid var(--line); }
 .dashboard-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
 .dashboard-primary-column { display: grid; gap: 12px; align-content: start; min-width: 0; }
 .dashboard-grid > .panel { min-width: 0; }
@@ -125,7 +124,11 @@ h2 { margin: 0; font-size: 18px; letter-spacing: -.35px; }
 .event-goals > .muted-empty { padding: 0; }
 .quiz-card { display: block; padding: 13px 15px; }
 .quiz-card.completed { background: #eaeff5; }
+.quiz-card.submission-deadline-overdue, .quiz-card.completed.submission-deadline-overdue { border-color: #e3edfa; background: #f7faff; }
 .quiz-card.submission-overdue, .quiz-card.completed.submission-overdue { border-color: #d5e1f2; background: #f1f7ff; }
+.goal-card.submission-deadline-overdue { border-color: #e3edfa; background: #f7faff; }
+.goal-card.submission-overdue { border-color: #d5e1f2; background: #f1f7ff; }
+.pool-card.previous-incomplete { border-color: #d5e1f2; background: #f1f7ff; }
 .quiz-info { min-width: 0; }
 .quiz-actions, .goal-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .quiz-card-footer, .goal-card-footer { display: flex; justify-content: flex-end; margin-top: 12px; padding-top: 10px; border-top: 1px solid #eff0f2; }
@@ -203,6 +206,7 @@ h2 { margin: 0; font-size: 18px; letter-spacing: -.35px; }
 .task-complete:hover { background: var(--blue-dark); }
 .task-card.done { border-color: #cfd8e4; background: var(--blue-pale); }
 .task-card.past-uncompleted { border-color: #d5e1f2; background: #f1f7ff; }
+.task-card.submission-deadline-overdue, .task-card.done.submission-deadline-overdue { border-color: #e3edfa; background: #f7faff; }
 .task-card.submission-overdue, .task-card.done.submission-overdue { border-color: #d5e1f2; background: #f1f7ff; }
 .task-card.done .card-title { color: var(--blue-dark); }
 .task-card.done .task-complete { color: var(--blue); background: #eaeef4; }
@@ -578,7 +582,7 @@ button.calendar-cell:hover { background: #f6f8fa; }
 .past-group > summary span { color: var(--muted); font-size: 10px; }
 .past-group > summary small { margin-top: 2px; color: #7b818a; font-size: 9px; }
 .past-group-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 0 10px 10px; }
-.past-events-container, .past-daily-todos, .past-schedules { margin: 12px 0 0; }
+.past-events-container, .past-daily-todos, .past-schedules, .past-pool-group { margin: 12px 0 0; }
 .past-events-container > summary { cursor: pointer; list-style: none; }
 .past-events-container > summary::-webkit-details-marker { display: none; }
 .past-events-container > summary::marker { content: ""; }

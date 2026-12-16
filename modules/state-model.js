@@ -1,4 +1,4 @@
-import { formatSubmissionDate } from "./date-utils.js";
+import { formatSubmissionDate, getWeekStart, shiftDate } from "./date-utils.js";
 
 export const MAX_SUBJECTS = 30;
 export const MAX_SUBJECT_LENGTH = 40;
@@ -167,21 +167,83 @@ export function isSubmittedSchedule(schedule, tasks = [], pools = []) {
       : task.quizId === schedule.id || poolIds.has(task.poolId)));
 }
 
-// 期限切れ未提出の提出物の予定カードは、予定一覧ではっきり分かる青で表示する。
-// 完了済みでも未提出なら対象。長期計画由来（sourceGoalId 付き）も同じ。
+const DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+// 提出物の期限切れ段階。提出日を過ぎたら "submission"（通常の薄青）、
+// 提出日と期限日が異なり期限日だけ過ぎている間は "deadline"（さらに薄い青）。
+// 完了済みでも未提出なら対象。提出済み・期限日前は "none"。
+export function getScheduleOverdueStage(schedule, tasks = [], pools = [], today) {
+  if (!schedule || schedule.kind !== "submission") return "none";
+  if (typeof schedule.date !== "string" || !DATE_KEY_PATTERN.test(schedule.date)) return "none";
+  if (isSubmittedSchedule(schedule, tasks, pools)) return "none";
+  if (schedule.date < today) return "submission";
+  const deadline = schedule.deadline;
+  if (typeof deadline === "string" && DATE_KEY_PATTERN.test(deadline)
+    && deadline !== schedule.date && deadline < today) return "deadline";
+  return "none";
+}
+
 export function isOverdueUnsubmittedSchedule(schedule, tasks = [], pools = [], today) {
-  return Boolean(schedule)
-    && schedule.kind === "submission"
-    && typeof schedule.date === "string"
-    && /^\d{4}-\d{2}-\d{2}$/.test(schedule.date)
-    && schedule.date < today
-    && !isSubmittedSchedule(schedule, tasks, pools);
+  return getScheduleOverdueStage(schedule, tasks, pools, today) === "submission";
+}
+
+export function getTaskOverdueStage(task, state, today) {
+  if (!isSubmissionTask(task, state) || task.submitted) return "none";
+  const pool = getLinkedTaskPool(task, state.pools || []);
+  const goal = (state.goals || []).find((item) => item.id === (task.sourceGoalId || pool?.sourceGoalId || pool?.goalId));
+  const submissionDate = goal?.submissionDate || getTaskScheduleDeadline(task, state);
+  if (typeof submissionDate !== "string" || !DATE_KEY_PATTERN.test(submissionDate)) return "none";
+  if (submissionDate < today) return "submission";
+  const deadline = goal?.deadline;
+  if (typeof deadline === "string" && DATE_KEY_PATTERN.test(deadline)
+    && deadline !== submissionDate && deadline < today) return "deadline";
+  return "none";
 }
 
 export function isOverdueUnsubmittedSubmission(task, state, today) {
-  if (!isSubmissionTask(task, state) || task.submitted) return false;
-  const deadline = getTaskScheduleDeadline(task, state);
-  return Boolean(deadline && deadline < today);
+  return getTaskOverdueStage(task, state, today) === "submission";
+}
+
+// 長期計画カード自体の期限切れ段階。予定カード・タスクと同じ2段階判定を使う。
+// 提出日が無く期限日だけある場合は、その期限日を単独の日付として扱う。
+export function getGoalOverdueStage(goal, tasks = [], pools = [], today) {
+  if (!goal) return "none";
+  if (goal.submissionDate) {
+    return getScheduleOverdueStage({
+      sourceGoalId: goal.id,
+      kind: "submission",
+      date: goal.submissionDate,
+      deadline: goal.deadline || "",
+    }, tasks, pools, today);
+  }
+  if (typeof goal.deadline === "string" && DATE_KEY_PATTERN.test(goal.deadline)
+    && goal.deadline < today
+    && !isSubmittedSchedule({ sourceGoalId: goal.id, kind: "submission" }, tasks, pools)) {
+    return "submission";
+  }
+  return "none";
+}
+
+// プールが未完了で残っているか。目標量に未達、または未完了タスクが残っていれば未完了。
+export function isPoolIncomplete(pool, tasks = []) {
+  if (!pool) return false;
+  const target = Number(pool.target || 0);
+  const completed = Number(pool.completed || 0);
+  if (target > completed) return true;
+  return tasks.some((task) => task.poolId === pool.id
+    && !task.completed && task.status !== "closed");
+}
+
+// プールの表示先。今週・来週以降（および今週中に終了したもの）は週間プール、
+// 前週の未完了プールは週間プール最上部（青）、それ以外（前週の完了プールと
+// 前々週以前）は過去セクションへ。週は日曜始まり（getWeekStart）。
+export function getPoolDisplayPlacement(pool, tasks = [], today) {
+  if (!pool?.end || typeof pool.end !== "string" || !DATE_KEY_PATTERN.test(pool.end)) return "current";
+  const thisWeekStart = getWeekStart(today);
+  if (pool.end >= thisWeekStart) return "current";
+  const previousWeekStart = shiftDate(thisWeekStart, -7);
+  if (pool.end >= previousWeekStart && isPoolIncomplete(pool, tasks)) return "previous-incomplete";
+  return "past";
 }
 
 export function reconcileInPeriodStatuses(pools, tasks, today) {
