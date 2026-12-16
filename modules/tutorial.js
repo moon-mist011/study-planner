@@ -248,6 +248,50 @@ export function tutorialActionCompleted(action, before, after) {
   }
 }
 
+// 実操作ステップの待機情報。吹き出しのボタンから始めた場合だけでなく、
+// ハイライトされた実ボタンを直接押した場合も、ステップ表示時点の
+// スナップショットを基準に完了を検知できるよう、ここで組み立てる。
+// 今日のToDoステップでアクティブなプールが無い場合は、まずプール作成を
+// 待って同じステップに留まる。プールがある状態で今日のToDoを追加したら進む。
+export function createTutorialPendingAction(step, before, { hasActivePool = false } = {}) {
+  if (!step?.action || !before) return null;
+  const kind = step.action === "pool-task" && !hasActivePool ? "pool" : step.action;
+  return {
+    kind,
+    before,
+    advanceOnComplete: !(step.action === "pool-task" && kind === "pool"),
+  };
+}
+
+// ダイアログが閉じた時点で、実操作が完了して次へ進むべきか判定する。
+// pending が無い（実ボタンを直接押した）場合でも、ステップ基準の
+// スナップショットから待機情報を組み立てて判定する。
+export function tutorialDialogCloseOutcome(step, pending, baseline, after, options = {}) {
+  const effectivePending = pending
+    || createTutorialPendingAction(step, baseline, options);
+  if (!effectivePending) return { pending: null, completed: false, advance: false };
+  const completed = tutorialActionCompleted(
+    effectivePending.kind,
+    effectivePending.before,
+    after,
+  );
+  return {
+    pending: effectivePending,
+    completed,
+    advance: completed && effectivePending.advanceOnComplete !== false,
+  };
+}
+
+// ツアーの記録ステップから「記録」を開いたとき、タスク選択から始めるべきか。
+// 計測中・一時停止中は勉強を邪魔しないよう待機状態を保ち、
+// 前回選択しただけ（未計測）のタスクのタイマー画面へは直接行かない。
+export function shouldStartTutorialRecordingAtTaskSelect({
+  timerStarted = false,
+  timerHasStarted = false,
+} = {}) {
+  return !timerStarted && !timerHasStarted;
+}
+
 // ハイライト対象の選択。実操作ステップでは操作すべきボタン自体を優先し、
 // ボタンが見つからない場合はセクション表示にフォールバックする。
 // 説明のみのステップはセクションを対象にする。

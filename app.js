@@ -1,6 +1,6 @@
-import { firebaseConfig } from "./firebase-config.js?v=58";
-import { initializeAnalytics } from "./modules/analytics.js?v=58";
-import { deleteFirestoreAccountData } from "./modules/account-data.js?v=58";
+import { firebaseConfig } from "./firebase-config.js?v=59";
+import { initializeAnalytics } from "./modules/analytics.js?v=59";
+import { deleteFirestoreAccountData } from "./modules/account-data.js?v=59";
 import {
   addMonths,
   dateKey,
@@ -10,7 +10,7 @@ import {
   getWeekStart,
   getWeekday,
   shiftDate,
-} from "./modules/date-utils.js?v=58";
+} from "./modules/date-utils.js?v=59";
 import {
   emptyState,
   MAX_PERIOD_COUNT,
@@ -39,15 +39,15 @@ import {
   shouldShowTaskInPast,
   shouldShowTaskInToday,
   getLapProgress,
-} from "./modules/state-model.js?v=58";
+} from "./modules/state-model.js?v=59";
 import {
   commitStudyRecordChanges,
   getStudyRecordDocuments,
   hydrateStudyRecords,
   syncStudyRecordDocuments,
   stripStudyRecords,
-} from "./modules/study-records.js?v=58";
-import { getDurationSeconds } from "./modules/study-time.js?v=58";
+} from "./modules/study-records.js?v=59";
+import { getDurationSeconds } from "./modules/study-time.js?v=59";
 import {
   TUTORIAL_COLOR_LEGEND,
   TUTORIAL_FAQS,
@@ -56,17 +56,20 @@ import {
   shouldOfferTutorial,
   chooseTutorialActionTargets,
   chooseTutorialHighlightTarget,
+  createTutorialPendingAction,
   isTutorialRecordWaitingPhase,
+  shouldStartTutorialRecordingAtTaskSelect,
   tutorialActionCompleted,
+  tutorialDialogCloseOutcome,
   tutorialCreatedIds,
   tutorialEntityIds,
   tutorialRecordHighlightKind,
   tutorialRecordPhase,
   tutorialSnapshot,
   tutorialStepIndexAfterRecord,
-} from "./modules/tutorial.js?v=58";
-import { hasAdminRole } from "./modules/admin-access.js?v=58";
-import { APP_VERSION, decideVersionAction } from "./modules/app-version.js?v=58";
+} from "./modules/tutorial.js?v=59";
+import { hasAdminRole } from "./modules/admin-access.js?v=59";
+import { APP_VERSION, decideVersionAction } from "./modules/app-version.js?v=59";
 
 const LEGACY_STORAGE_KEY = "study-agile-state-v1";
 const STORAGE_KEY_PREFIX = "study-agile-state-v1:";
@@ -544,6 +547,8 @@ let tutorialPromptChecked = false;
 let tutorialStepIndex = -1;
 let tutorialPendingAction = null;
 let tutorialBaselineIds = null;
+let tutorialStepBaseline = null;
+let tutorialAutoAdvanceFromIndex = -1;
 let helpSlideIndex = 0;
 let rejectedGoogleAuthUserId = "";
 function createId() {
@@ -1506,6 +1511,7 @@ function render() {
   if (tutorialStepIndex >= 0 && !elements.tutorialCard.hidden) {
     positionTutorialHighlight();
   }
+  maybeAutoAdvanceTutorial();
 }
 
 function formatDuration(seconds) {
@@ -3042,6 +3048,14 @@ function openDialog(dialog) {
   if (dialog === elements.settingsDialog) {
     renderSettingsForm();
     return;
+  }
+  // ツアーの実操作で登録ダイアログを開いたら、経路によらず吹き出しと
+  // ハイライトを隠す。閉じたときの判定で次ステップか同じステップを再表示する。
+  if (tutorialStepIndex >= 0 && TUTORIAL_STEPS[tutorialStepIndex]?.action
+    && ["event-dialog", "goal-dialog", "pool-dialog", "task-dialog",
+      "complete-dialog", "quiz-dialog"].includes(dialog.id)) {
+    elements.tutorialCard.hidden = true;
+    elements.tutorialHighlight.hidden = true;
   }
   dialog.showModal();
 }
@@ -5330,6 +5344,60 @@ function returnHomeFromRecordingView() {
   elements.dashboard.hidden = false;
 }
 
+// 現在ステップの進展判定の基準。ステップ表示時点で控えることで、
+// 吹き出しのボタン経由でも、ハイライトされた実ボタンを直接押した場合でも、
+// 保存・作成・追加を同じ基準で検知できる。
+function ensureTutorialStepBaseline(step) {
+  if (!step?.action) return null;
+  if (!tutorialStepBaseline || tutorialStepBaseline.index !== tutorialStepIndex) {
+    tutorialStepBaseline = {
+      index: tutorialStepIndex,
+      before: tutorialSnapshot(state),
+    };
+  }
+  return tutorialStepBaseline.before;
+}
+
+function currentTutorialPendingAction(step) {
+  return createTutorialPendingAction(step, ensureTutorialStepBaseline(step), {
+    hasActivePool: state.pools.some((pool) => pool.status === "active"),
+  });
+}
+
+// 実操作が完了済みで自動遷移を待っている間は、対象ボタンが消えて
+// セクション全体の大きな枠にフォールバックしないよう隠す。
+function tutorialActionAlreadyCompleted(step) {
+  if (!step?.action || step.action === "record") return false;
+  if (!tutorialStepBaseline || tutorialStepBaseline.index !== tutorialStepIndex) {
+    return false;
+  }
+  const pending = tutorialPendingAction || currentTutorialPendingAction(step);
+  return Boolean(pending && pending.advanceOnComplete !== false
+    && tutorialActionCompleted(pending.kind, pending.before, tutorialSnapshot(state)));
+}
+
+// ダイアログを経由しない追加（予定からのタスク追加等）でも自動で次へ進む。
+// ダイアログ経由の場合は閉じたときの判定が先に進めるため、
+// ステップ位置が変わっていたら二重に進めない。
+function maybeAutoAdvanceTutorial() {
+  const step = TUTORIAL_STEPS[tutorialStepIndex];
+  if (!step || document.querySelector("dialog[open]")) return;
+  if (!tutorialActionAlreadyCompleted(step)) return;
+  if (tutorialAutoAdvanceFromIndex === tutorialStepIndex) return;
+  tutorialAutoAdvanceFromIndex = tutorialStepIndex;
+  elements.tutorialCard.hidden = true;
+  elements.tutorialHighlight.hidden = true;
+  window.setTimeout(() => {
+    const fromIndex = tutorialAutoAdvanceFromIndex;
+    tutorialAutoAdvanceFromIndex = -1;
+    if (tutorialStepIndex !== fromIndex) return;
+    tutorialPendingAction = null;
+    tutorialStepBaseline = null;
+    tutorialStepIndex += 1;
+    renderTutorialStepWhenDialogsClosed();
+  }, 50);
+}
+
 // ハイライト対象。実操作ステップでは操作すべきボタン自体を優先する。
 function tutorialHighlightTarget(step) {
   let section = step?.target ? document.querySelector(step.target) : null;
@@ -5350,6 +5418,10 @@ function tutorialHighlightTarget(step) {
 
 function positionTutorialHighlight() {
   const step = TUTORIAL_STEPS[tutorialStepIndex];
+  if (document.querySelector("dialog[open]") || tutorialActionAlreadyCompleted(step)) {
+    elements.tutorialHighlight.hidden = true;
+    return;
+  }
   const { element: target, kind } = step
     ? tutorialHighlightTarget(step)
     : { element: null, kind: "none" };
@@ -5384,10 +5456,11 @@ function renderTutorialStep() {
     return;
   }
   const card = elements.tutorialCard;
-  // 記録ステップは「記録」ビュー経由でも今日のToDoカード経由でも保存を検知できるよう、
-  // ステップ表示時点で進展判定の基準を控えておく。
+  // 全ての実操作ステップで、ステップ表示時点で進展判定の基準を控える。
+  // 吹き出しのボタンを使わず実ボタンを直接押して保存した場合も検知するため。
+  const stepBaseline = ensureTutorialStepBaseline(step);
   if (step.action === "record" && !tutorialPendingAction) {
-    tutorialPendingAction = { kind: "record", before: tutorialSnapshot(state) };
+    tutorialPendingAction = { kind: "record", before: stepBaseline };
   }
   const recordPhase = step.action === "record" ? currentTutorialRecordPhase() : null;
   if (recordPhase && isTutorialRecordWaitingPhase(recordPhase)) {
@@ -5507,15 +5580,6 @@ function tutorialActionLabel(step) {
   return step.actionLabel;
 }
 
-// 実操作の完了判定に使うアクション種別。プール未作成時はまずプール作成を待つ。
-function tutorialPendingKind(step) {
-  if (step.action === "pool-task"
-    && !state.pools.some((pool) => pool.status === "active")) {
-    return "pool";
-  }
-  return step.action;
-}
-
 function startTutorialAction() {
   const step = TUTORIAL_STEPS[tutorialStepIndex];
   const button = step ? tutorialActionButton(step) : null;
@@ -5526,24 +5590,24 @@ function startTutorialAction() {
   if (step.action === "record") {
     // 「記録」ビューへ遷移し、吹き出しを残したままタスク選択から誘導を続ける。
     if (!tutorialPendingAction) {
-      tutorialPendingAction = { kind: "record", before: tutorialSnapshot(state) };
+      tutorialPendingAction = {
+        kind: "record",
+        before: ensureTutorialStepBaseline(step),
+      };
     }
     openRecordingView();
-    if (!state.studyTimer?.startedAt) {
-      // 計測中でなければ、まずタスク選択から案内する。
+    if (shouldStartTutorialRecordingAtTaskSelect({
+      timerStarted: Boolean(state.studyTimer?.startedAt),
+      timerHasStarted: Boolean(state.studyTimer?.hasStarted),
+    })) {
+      // 前回選択しただけのタスクのタイマー画面へ行かず、タスク選択から案内する。
       selectingRecordingTask = true;
       renderRecording();
     }
     renderTutorialStep();
     return;
   }
-  tutorialPendingAction = {
-    kind: tutorialPendingKind(step),
-    before: tutorialSnapshot(state),
-    // 今日のToDoステップで代替としてプールを作った場合は、同じステップに留まって
-    // 続けて今日のToDoを選んでもらう。プール作成ステップでは次へ進む。
-    advanceOnComplete: step.action !== "pool-task",
-  };
+  tutorialPendingAction = currentTutorialPendingAction(step);
   elements.tutorialCard.hidden = true;
   elements.tutorialHighlight.hidden = true;
   button.click();
@@ -5572,23 +5636,32 @@ function renderTutorialStepWhenDialogsClosed() {
 // キャンセルなら同じステップへ戻る。記録ステップでは保存できたら
 // 小テスト・提出物ステップから再開し、破棄・未保存なら記録ステップに戻る。
 document.addEventListener("close", (event) => {
-  if (!tutorialPendingAction) return;
+  if (tutorialStepIndex < 0) return;
   if (!(event.target instanceof HTMLDialogElement)) return;
   const registrationDialogs = [
     elements.eventDialog, elements.goalDialog, elements.poolDialog,
     elements.taskDialog, elements.completeDialog, elements.quizDialog,
   ];
   if (!registrationDialogs.includes(event.target)) return;
+  const step = TUTORIAL_STEPS[tutorialStepIndex];
+  if (!step?.action) return;
   // 記録ステップでは、記録保存ダイアログが閉じたときだけ進展を判定する。
-  if (tutorialPendingAction.kind === "record"
-    && event.target !== elements.completeDialog) return;
-  const pending = tutorialPendingAction;
-  tutorialPendingAction = null;
-  const completed = tutorialActionCompleted(
-    pending.kind,
-    pending.before,
+  if (step.action === "record" && event.target !== elements.completeDialog) return;
+  // 実ボタンを直接押した場合は pending が無いため、ステップ基準から判定する。
+  const baseline = tutorialStepBaseline?.index === tutorialStepIndex
+    ? tutorialStepBaseline.before : null;
+  const { pending, completed, advance } = tutorialDialogCloseOutcome(
+    step,
+    tutorialPendingAction,
+    baseline,
     tutorialSnapshot(state),
+    { hasActivePool: state.pools.some((pool) => pool.status === "active") },
   );
+  if (!pending) return;
+  tutorialPendingAction = null;
+  // 遷移までの間にセクション全体の枠が残らないよう、先に隠す。
+  elements.tutorialCard.hidden = true;
+  elements.tutorialHighlight.hidden = true;
   window.setTimeout(() => {
     if (pending.kind === "record") {
       tutorialStepIndex = tutorialStepIndexAfterRecord(
@@ -5596,9 +5669,10 @@ document.addEventListener("close", (event) => {
         tutorialStepIndex,
         completed ? "completed" : "discarded",
       );
-    } else if (completed && pending.advanceOnComplete !== false) {
+    } else if (advance) {
       tutorialStepIndex += 1;
     }
+    if (advance || pending.kind === "record") tutorialStepBaseline = null;
     renderTutorialStepWhenDialogsClosed();
   }, 50);
 }, true);
@@ -5614,6 +5688,7 @@ function startTutorial() {
   elements.dashboard.hidden = false;
   tutorialStepIndex = 0;
   tutorialPendingAction = null;
+  tutorialStepBaseline = null;
   tutorialBaselineIds = tutorialEntityIds(state);
   render();
   renderTutorialStep();
@@ -5623,6 +5698,7 @@ function endTutorial({ openHelp = false } = {}) {
   returnHomeFromRecordingView();
   tutorialStepIndex = -1;
   tutorialPendingAction = null;
+  tutorialStepBaseline = null;
   tutorialBaselineIds = null;
   elements.tutorialCard.hidden = true;
   elements.tutorialHighlight.hidden = true;
@@ -5672,6 +5748,7 @@ elements.tutorialCard?.querySelector("[data-tutorial-next]")?.addEventListener("
   }
   returnHomeFromRecordingView();
   tutorialPendingAction = null;
+  tutorialStepBaseline = null;
   tutorialStepIndex += 1;
   renderTutorialStep();
 });
@@ -5679,6 +5756,7 @@ elements.tutorialCard?.querySelector("[data-tutorial-skip]")?.addEventListener("
   const wasRecordStep = isTutorialRecordStep();
   returnHomeFromRecordingView();
   tutorialPendingAction = null;
+  tutorialStepBaseline = null;
   // 記録ステップの「今は勉強しない」は小テスト・提出物ステップから再開する。
   tutorialStepIndex = wasRecordStep
     ? tutorialStepIndexAfterRecord(TUTORIAL_STEPS, tutorialStepIndex, "skipped")
@@ -5706,7 +5784,20 @@ document.addEventListener("click", (event) => {
   );
   if (!recordingControl) return;
   if (!tutorialPendingAction) {
-    tutorialPendingAction = { kind: "record", before: tutorialSnapshot(state) };
+    tutorialPendingAction = {
+      kind: "record",
+      before: ensureTutorialStepBaseline(TUTORIAL_STEPS[tutorialStepIndex]),
+    };
+  }
+  // 実ボタンの「記録」を直接押した場合も、未計測ならタスク選択から始める。
+  // （通常利用時＝ツアー外ではこのリスナーは働かない。）
+  if (target.closest("[data-menu-record]")
+    && shouldStartTutorialRecordingAtTaskSelect({
+      timerStarted: Boolean(state.studyTimer?.startedAt),
+      timerHasStarted: Boolean(state.studyTimer?.hasStarted),
+    })) {
+    selectingRecordingTask = true;
+    renderRecording();
   }
   window.setTimeout(() => {
     if (!isTutorialRecordStep()) return;

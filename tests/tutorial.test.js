@@ -15,9 +15,12 @@ import {
   chooseTutorialActionTargets,
   chooseTutorialCreatedTarget,
   chooseTutorialHighlightTarget,
+  createTutorialPendingAction,
   isTutorialRecordWaitingPhase,
+  shouldStartTutorialRecordingAtTaskSelect,
   shouldOfferTutorial,
   tutorialActionCompleted,
+  tutorialDialogCloseOutcome,
   tutorialCreatedIds,
   tutorialEntityIds,
   tutorialRecordHighlightKind,
@@ -142,7 +145,7 @@ test("help and tour UI are wired into the menu and entry points", () => {
   assert.ok((appSource.match(/maybeOfferTutorial\(\);/g) || []).length >= 4);
   assert.match(cssSource, /\.tutorial-card \{[^}]*position: fixed;/);
   assert.match(cssSource, /\.tutorial-highlight \{[^}]*pointer-events: none;/);
-  assert.match(swSource, /study-agile-v58/);
+  assert.match(swSource, /study-agile-v59/);
   assert.match(swSource, /modules\/tutorial\.js/);
 });
 
@@ -457,5 +460,91 @@ test("pool step is separate from choosing today's task", () => {
       pools: [...before.pools, { id: "new-pool", goalId: "new-goal", status: "active" }],
     })),
     true,
+  );
+});
+
+test("hands-on steps auto-advance even when the real button was pressed directly", () => {
+  // pending が無い（吹き出しではなく実ボタンを直接押した）場合でも、
+  // ステップ表示時点の基準スナップショットから完了を検知して進む。
+  const cases = [
+    ["event", { events: [{ id: "e" }] }],
+    ["goal", { goals: [{ id: "g" }] }],
+    ["pool", { pools: [{ id: "p", status: "active" }] }],
+    ["pool-task", { pools: [{ id: "p", status: "active" }], tasks: [{ id: "t" }] }],
+    ["quiz", { quizzes: [{ id: "q" }] }],
+  ];
+  for (const [stepId, additions] of cases) {
+    const step = TUTORIAL_STEPS.find((item) => item.id === stepId);
+    const baseline = tutorialSnapshot(emptyState());
+    const after = tutorialSnapshot({ ...emptyState(), ...additions });
+    const outcome = tutorialDialogCloseOutcome(step, null, baseline, after, {
+      hasActivePool: Boolean(additions.pools?.length),
+    });
+    assert.equal(outcome.completed, true, stepId);
+    assert.equal(outcome.advance, true, stepId);
+    // キャンセル（進展なし）では進まない。
+    const cancelled = tutorialDialogCloseOutcome(step, null, baseline, baseline, {
+      hasActivePool: Boolean(additions.pools?.length),
+    });
+    assert.equal(cancelled.advance, false, stepId);
+  }
+});
+
+test("today's task step stays for pool creation, then advances on task creation", () => {
+  const step = TUTORIAL_STEPS.find((item) => item.id === "pool-task");
+  const baseline = tutorialSnapshot(emptyState());
+  // アクティブなプールが無い間は、まずプール作成を待って同じステップに留まる。
+  const waitingForPool = createTutorialPendingAction(step, baseline, {
+    hasActivePool: false,
+  });
+  assert.equal(waitingForPool.kind, "pool");
+  assert.equal(waitingForPool.advanceOnComplete, false);
+  const poolCreated = tutorialSnapshot({
+    ...emptyState(),
+    pools: [{ id: "p", status: "active" }],
+  });
+  assert.equal(
+    tutorialDialogCloseOutcome(step, waitingForPool, baseline, poolCreated, {
+      hasActivePool: true,
+    }).advance,
+    false,
+  );
+  // プールがある状態で今日のToDoを追加したら記録ステップへ進む。
+  const taskCreated = tutorialSnapshot({
+    ...emptyState(),
+    pools: [{ id: "p", status: "active" }],
+    tasks: [{ id: "t" }],
+  });
+  assert.equal(
+    tutorialDialogCloseOutcome(step, null, baseline, taskCreated, {
+      hasActivePool: true,
+    }).advance,
+    true,
+  );
+  // 最初からプールがある場合も、タスク追加で進む。
+  const ready = createTutorialPendingAction(step, baseline, { hasActivePool: true });
+  assert.equal(ready.kind, "pool-task");
+  assert.equal(ready.advanceOnComplete, true);
+});
+
+test("tour recording starts at task select unless measuring or paused", () => {
+  assert.equal(shouldStartTutorialRecordingAtTaskSelect({}), true);
+  assert.equal(
+    shouldStartTutorialRecordingAtTaskSelect({
+      timerStarted: false, timerHasStarted: false,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldStartTutorialRecordingAtTaskSelect({
+      timerStarted: true, timerHasStarted: true,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldStartTutorialRecordingAtTaskSelect({
+      timerStarted: false, timerHasStarted: true,
+    }),
+    false,
   );
 });
