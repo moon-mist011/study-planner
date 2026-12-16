@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
+  isOverdueUnsubmittedSchedule,
   isOverdueUnsubmittedSubmission,
   isPastQuizSchedule,
   isSubmittedSchedule,
@@ -388,8 +389,27 @@ test("submitted submission schedules leave the schedule list, unsubmitted stay",
   assert.equal(isSubmittedSchedule(null, [], pools), false);
 });
 
-test("overdue unsubmitted submissions are visibly blue", () => {
+test("overdue unsubmitted submission schedules are visibly blue in the schedule list", () => {
+  const today = "2026-12-16";
+  const pools = [{ id: "pool-1", sourceQuizId: "s1" }, { id: "pool-2", sourceGoalId: "g1" }];
+  const schedule = { id: "s1", kind: "submission", date: "2026-12-15" };
+  const goalSchedule = { sourceGoalId: "g1", kind: "submission", date: "2026-12-15" };
+
+  assert.equal(isOverdueUnsubmittedSchedule(schedule, [], pools, today), true);
+  // 完了済みでも未提出なら対象
+  assert.equal(isOverdueUnsubmittedSchedule(schedule, [{ quizId: "s1", completed: true }], pools, today), true);
+  assert.equal(isOverdueUnsubmittedSchedule(goalSchedule, [], pools, today), true);
+  // 提出済み・期限当日・未来・小テストは対象外
+  assert.equal(isOverdueUnsubmittedSchedule(schedule, [{ quizId: "s1", submitted: true }], pools, today), false);
+  assert.equal(isOverdueUnsubmittedSchedule(goalSchedule, [{ poolId: "pool-2", submitted: true }], pools, today), false);
+  assert.equal(isOverdueUnsubmittedSchedule({ ...schedule, date: today }, [], pools, today), false);
+  assert.equal(isOverdueUnsubmittedSchedule({ ...schedule, date: "2026-12-17" }, [], pools, today), false);
+  assert.equal(isOverdueUnsubmittedSchedule({ id: "q1", kind: "quiz", date: "2026-12-15" }, [], pools, today), false);
+  assert.equal(isOverdueUnsubmittedSchedule(null, [], pools, today), false);
+
   const cssSource = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
-  // 完了カード（--blue-pale）より濃い青で、完了時も青が優先される
-  assert.match(cssSource, /\.task-card\.submission-overdue, \.task-card\.done\.submission-overdue \{[^}]*background: #d7e7fd;/);
+  // 予定カードははっきり分かる青で、完了時も青が優先される
+  assert.match(cssSource, /\.quiz-card\.submission-overdue, \.quiz-card\.completed\.submission-overdue \{[^}]*background: #d7e7fd;/);
+  // 今日のToDoカードは薄青のまま
+  assert.match(cssSource, /\.task-card\.submission-overdue, \.task-card\.done\.submission-overdue \{[^}]*background: #f1f7ff;/);
 });

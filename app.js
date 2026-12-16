@@ -16,6 +16,7 @@ import {
   MAX_PERIOD_COUNT,
   MAX_SUBJECT_LENGTH,
   MAX_SUBJECTS,
+  isOverdueUnsubmittedSchedule,
   isOverdueUnsubmittedSubmission,
   isPastQuizSchedule,
   isSubmittedSchedule,
@@ -2185,6 +2186,8 @@ function renderQuizCard(quiz, { past = false } = {}) {
   const matchingPool = findSchedulePool(quiz);
   const completedTask = isScheduleComplete(quiz);
   const hasTodayTask = hasScheduleTaskToday(quiz);
+  const overdueSubmission = !past
+    && isOverdueUnsubmittedSchedule(quiz, state.tasks, state.pools, today);
   // 過去の小テストには「週間プールへ」「今日のToDoへ」を出さない
   const poolButton = past || matchingPool || completedTask
     ? ""
@@ -2196,7 +2199,7 @@ function renderQuizCard(quiz, { past = false } = {}) {
        ${past || completedTask || hasTodayTask ? "" : `<button class="text-button" type="button" data-add-quiz-task="${escapeHtml(quiz.id)}">今日のToDoへ</button>`}
        <button class="text-button icon-action" type="button" data-duplicate-quiz="${escapeHtml(quiz.id)}" aria-label="予定を複製" title="複製">${ICONS.copy}</button>
        <button class="text-button icon-action delete-button" type="button" data-delete-quiz="${escapeHtml(quiz.id)}" aria-label="予定を削除" title="削除">${ICONS.trash}</button>`;
-  return `<article class="quiz-card${completedTask ? " completed" : ""}">
+  return `<article class="quiz-card${completedTask ? " completed" : ""}${overdueSubmission ? " submission-overdue" : ""}">
     <div class="quiz-card-summary">
       <div class="quiz-info">
         <button class="card-title detail-title" type="button" data-quiz-details="${escapeHtml(quiz.sourceGoalId || quiz.id)}" data-quiz-source="${quiz.sourceGoalId ? "goal" : "quiz"}" aria-label="${escapeHtml(quiz.title || "小テスト・提出物")}の詳細を表示">${escapeHtml(quiz.title || "小テスト・提出物")}</button>

@@ -167,6 +167,17 @@ export function isSubmittedSchedule(schedule, tasks = [], pools = []) {
       : task.quizId === schedule.id || poolIds.has(task.poolId)));
 }
 
+// 期限切れ未提出の提出物の予定カードは、予定一覧ではっきり分かる青で表示する。
+// 完了済みでも未提出なら対象。長期計画由来（sourceGoalId 付き）も同じ。
+export function isOverdueUnsubmittedSchedule(schedule, tasks = [], pools = [], today) {
+  return Boolean(schedule)
+    && schedule.kind === "submission"
+    && typeof schedule.date === "string"
+    && /^\d{4}-\d{2}-\d{2}$/.test(schedule.date)
+    && schedule.date < today
+    && !isSubmittedSchedule(schedule, tasks, pools);
+}
+
 export function isOverdueUnsubmittedSubmission(task, state, today) {
   if (!isSubmissionTask(task, state) || task.submitted) return false;
   const deadline = getTaskScheduleDeadline(task, state);
