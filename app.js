@@ -18,6 +18,7 @@ import {
   MAX_SUBJECTS,
   isOverdueUnsubmittedSubmission,
   isPastQuizSchedule,
+  isSubmittedSchedule,
   isSubmissionTask,
   isTaskCompletedOnDate,
   isTaskMinimumAchieved,
@@ -2210,9 +2211,10 @@ function renderQuizCard(quiz, { past = false } = {}) {
 
 function renderQuizzes() {
   // 日付の過ぎた小テストの予定カードは過去セクションへ移す。
-  // 提出物は期限切れ未提出でもここに残す。
+  // 提出物は期限切れ未提出でもここに残すが、提出済みになったら過去へ移す。
   const quizzes = getScheduledQuizzes()
     .filter((quiz) => !isPastQuizSchedule(quiz, today))
+    .filter((quiz) => !isSubmittedSchedule(quiz, state.tasks, state.pools))
     .filter((quiz) => matchesSubjectFilter("quizzes", quiz.subject));
   elements.quizzesEmpty.hidden = quizzes.length > 0;
   elements.quizzes.innerHTML = quizzes.map((quiz) => renderQuizCard(quiz)).join("");
@@ -5065,12 +5067,25 @@ function renderPastSection() {
       || state.pools.find((pool) => pool.id === task.poolId)?.sourceQuizId === quiz.id))
     .sort((a, b) => b.date.localeCompare(a.date) || (a.period || 99) - (b.period || 99));
 
+  // 提出済み提出物は予定一覧から外れる。タスクカードが既に過去に出ていれば
+  // 二重表示を避け、期限前提出などでタスクが過去に出ない場合だけ予定カードで拾う。
+  const pastSubmittedSchedules = getScheduledQuizzes()
+    .filter((quiz) => isSubmittedSchedule(quiz, state.tasks, state.pools))
+    .filter((quiz) => matchesSubjectFilter("past", quiz.subject))
+    .filter((quiz) => !scheduleTasks.some((task) => {
+      const pool = state.pools.find((item) => item.id === task.poolId);
+      return quiz.sourceGoalId
+        ? task.sourceGoalId === quiz.sourceGoalId || pool?.sourceGoalId === quiz.sourceGoalId
+        : task.quizId === quiz.id || pool?.sourceQuizId === quiz.id;
+    }))
+    .sort((a, b) => b.date.localeCompare(a.date));
+
     pastScheduleContainer.innerHTML = `<details data-past-group="schedules"${openPastGroups.has("schedules") ? " open" : ""}>
     <summary class="past-schedule-summary">
       <h3 class="past-list-heading">小テスト・提出物</h3>
     </summary>
-    <div class="past-schedule-body">${scheduleTasks.length || pastQuizSchedules.length
-      ? `${scheduleTasks.map(renderTaskCard).join("")}${pastQuizSchedules.map((quiz) => renderQuizCard(quiz, { past: true })).join("")}`
+    <div class="past-schedule-body">${scheduleTasks.length || pastQuizSchedules.length || pastSubmittedSchedules.length
+      ? `${scheduleTasks.map(renderTaskCard).join("")}${pastQuizSchedules.map((quiz) => renderQuizCard(quiz, { past: true })).join("")}${pastSubmittedSchedules.map((quiz) => renderQuizCard(quiz, { past: true })).join("")}`
       : '<p class="muted-empty">過去の小テスト・提出物はありません。</p>'}</div>
   </details>`;
 }

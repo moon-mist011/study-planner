@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   isOverdueUnsubmittedSubmission,
   isPastQuizSchedule,
+  isSubmittedSchedule,
   isTaskCompletedOnDate,
   isTaskMinimumAchieved,
   didReachMinimum,
@@ -361,4 +362,34 @@ test("bfcache restore resets the normal Google sign-in state, not only guest lin
   // 再読み込み時のキャンセル通知が二重に出ないよう保留状態を消す
   assert.match(pageshow, /sessionStorage\.removeItem\(AUTH_REDIRECT_PENDING_KEY\);/);
   assert.match(pageshow, /sessionStorage\.removeItem\(AUTH_REDIRECT_INTENT_KEY\);/);
+});
+
+test("submitted submission schedules leave the schedule list, unsubmitted stay", () => {
+  const pools = [
+    { id: "pool-1", sourceQuizId: "s1" },
+    { id: "pool-2", sourceGoalId: "g1" },
+  ];
+  const schedule = { id: "s1", kind: "submission", date: "2026-12-15" };
+  const goalSchedule = { sourceGoalId: "g1", kind: "submission", date: "2026-12-15" };
+
+  // 未提出・完了のみでは予定一覧に残る
+  assert.equal(isSubmittedSchedule(schedule, [], pools), false);
+  assert.equal(isSubmittedSchedule(schedule, [{ quizId: "s1", completed: true }], pools), false);
+  // 提出済みタスクが直接／プール経由で紐づけば過去へ
+  assert.equal(isSubmittedSchedule(schedule, [{ quizId: "s1", submitted: true }], pools), true);
+  assert.equal(isSubmittedSchedule(schedule, [{ poolId: "pool-1", submitted: true }], pools), true);
+  // 長期計画由来の提出予定も同様
+  assert.equal(isSubmittedSchedule(goalSchedule, [{ sourceGoalId: "g1", submitted: true }], pools), true);
+  assert.equal(isSubmittedSchedule(goalSchedule, [{ poolId: "pool-2", submitted: true }], pools), true);
+  assert.equal(isSubmittedSchedule(goalSchedule, [{ sourceGoalId: "g1", completed: true }], pools), false);
+  // 小テストや無関係な提出済みタスクでは外れない
+  assert.equal(isSubmittedSchedule({ id: "q1", kind: "quiz" }, [{ quizId: "q1", submitted: true }], pools), false);
+  assert.equal(isSubmittedSchedule(schedule, [{ quizId: "other", submitted: true }], pools), false);
+  assert.equal(isSubmittedSchedule(null, [], pools), false);
+});
+
+test("overdue unsubmitted submissions are visibly blue", () => {
+  const cssSource = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+  // 完了カード（--blue-pale）より濃い青で、完了時も青が優先される
+  assert.match(cssSource, /\.task-card\.submission-overdue, \.task-card\.done\.submission-overdue \{[^}]*background: #d7e7fd;/);
 });

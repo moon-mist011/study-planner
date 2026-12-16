@@ -202,7 +202,7 @@ h2 { margin: 0; font-size: 18px; letter-spacing: -.35px; }
 .task-complete:hover { background: var(--blue-dark); }
 .task-card.done { border-color: #cfd8e4; background: var(--blue-pale); }
 .task-card.past-uncompleted { border-color: #d5e1f2; background: #f1f7ff; }
-.task-card.submission-overdue { border-color: #d5e1f2; background: #f1f7ff; }
+.task-card.submission-overdue, .task-card.done.submission-overdue { border-color: #7aa7e8; background: #d7e7fd; }
 .task-card.done .card-title { color: var(--blue-dark); }
 .task-card.done .task-complete { color: var(--blue); background: #eaeef4; }
 .surplus { color: #3e7acf; font-size: 10px; font-weight: 700; }

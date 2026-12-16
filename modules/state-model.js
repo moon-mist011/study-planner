@@ -152,6 +152,21 @@ export function isPastQuizSchedule(schedule, today) {
     && schedule.date < today;
 }
 
+// 提出済みタスクが紐づく提出物の予定カードは、予定一覧から外して過去へ移す。
+// 未提出（期限切れ含む）は予定一覧に残す。長期計画由来（sourceGoalId 付き）も同じ。
+export function isSubmittedSchedule(schedule, tasks = [], pools = []) {
+  if (!schedule || schedule.kind !== "submission") return false;
+  const poolIds = new Set(pools
+    .filter((pool) => schedule.sourceGoalId
+      ? pool.sourceGoalId === schedule.sourceGoalId
+      : pool.sourceQuizId === schedule.id)
+    .map((pool) => pool.id));
+  return tasks.some((task) => task.submitted
+    && (schedule.sourceGoalId
+      ? task.sourceGoalId === schedule.sourceGoalId || poolIds.has(task.poolId)
+      : task.quizId === schedule.id || poolIds.has(task.poolId)));
+}
+
 export function isOverdueUnsubmittedSubmission(task, state, today) {
   if (!isSubmissionTask(task, state) || task.submitted) return false;
   const deadline = getTaskScheduleDeadline(task, state);
