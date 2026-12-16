@@ -790,3 +790,32 @@ dialog[open], dialog[open] * { overscroll-behavior: contain; }
   .admin-list-item { align-items: flex-start; flex-direction: column; }
   .admin-form-footer { flex-wrap: wrap; }
 }
+/* チュートリアル／ヘルプ */
+.help-dialog { width: min(640px, calc(100% - 28px)); overflow-y: auto; }
+.help-dialog h3 { margin: 22px 0 10px; font-size: 14px; }
+.help-slide { min-height: 150px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: #fbfcfe; }
+.help-slide h4 { margin: 0 0 8px; font-size: 14px; }
+.help-slide p { margin: 0; color: #525962; font-size: 12px; line-height: 1.8; }
+.help-slide-controls { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
+.help-slide-count { color: var(--muted); font-size: 11px; }
+.help-legend { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.help-legend li { display: flex; align-items: flex-start; gap: 10px; color: #525962; font-size: 12px; line-height: 1.6; }
+.help-legend-swatch { flex: 0 0 auto; width: 34px; height: 22px; margin-top: 1px; border: 1px solid #d5e1f2; border-radius: 6px; }
+.help-legend-swatch.legend-deadline-overdue { border-color: #e3edfa; background: #f7faff; }
+.help-legend-swatch.legend-submission-overdue { border-color: #d5e1f2; background: #f1f7ff; }
+.help-legend-swatch.legend-done { border-color: #cfd8e4; background: var(--blue-pale); }
+.help-legend-swatch.legend-normal { border-color: var(--line); background: #fff; }
+.help-faq-item { padding: 12px 0; border-top: 1px solid var(--line); }
+.help-faq-item h4 { margin: 0 0 6px; font-size: 12px; }
+.help-faq-item p { margin: 0; color: #525962; font-size: 12px; line-height: 1.8; }
+.tutorial-highlight { position: absolute; z-index: 60; border: 2px solid var(--blue-accent); border-radius: 16px; box-shadow: 0 0 0 4px rgba(72, 137, 229, .18); pointer-events: none; }
+.tutorial-card { position: fixed; z-index: 70; left: 50%; bottom: calc(12px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(560px, calc(100% - 24px)); max-height: calc(100dvh - 96px); overflow-y: auto; padding: 18px; border: 1px solid #cfdcf2; border-radius: 16px; background: #fff; box-shadow: 0 18px 50px rgba(23, 31, 43, .22); }
+.tutorial-card h2 { margin-bottom: 8px; font-size: 17px; }
+.tutorial-step-body { margin: 0; color: #525962; font-size: 12px; line-height: 1.8; }
+.tutorial-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.tutorial-actions .button { min-height: 44px; }
+@media (max-width: 640px) {
+  .tutorial-card { bottom: calc(76px + env(safe-area-inset-bottom)); padding: 14px; }
+  .tutorial-actions .button { flex: 1 1 auto; }
+  .help-slide { min-height: 0; }
+}

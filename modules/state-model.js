@@ -39,7 +39,7 @@ export function emptyState() {
     pools: [],
     tasks: [],
     studyTimer: null,
-    settings: { subjects: [...DEFAULT_SUBJECTS], periodCount: DEFAULT_PERIOD_COUNT },
+    settings: { subjects: [...DEFAULT_SUBJECTS], periodCount: DEFAULT_PERIOD_COUNT, tutorialCompleted: false },
   };
 }
 
@@ -544,6 +544,8 @@ export function normalizeState(stored, createId) {
       periodCount: Number.isSafeInteger(storedPeriodCount) && storedPeriodCount >= 1 && storedPeriodCount <= MAX_PERIOD_COUNT
         ? storedPeriodCount
         : DEFAULT_PERIOD_COUNT,
+      // チュートリアルを見たかどうか。複数端末で共有するため状態データに保存する。
+      tutorialCompleted: stored.settings?.tutorialCompleted === true,
     },
   };
 }
@@ -574,6 +576,8 @@ export function restoreBackup(backup, createId) {
     || !Number.isSafeInteger(state.settings.periodCount)
     || state.settings.periodCount < 1
     || state.settings.periodCount > MAX_PERIOD_COUNT
+    || (state.settings.tutorialCompleted !== undefined
+      && typeof state.settings.tutorialCompleted !== "boolean")
     || (state.studyTimer !== null && (!isRecord(state.studyTimer)
       || typeof state.studyTimer.taskId !== "string"
       || !state.tasks.some((task) => task.id === state.studyTimer.taskId)
@@ -614,6 +618,11 @@ export function mergeGuestState(accountState, guestState, createId) {
     pools: mergeById(accountState.pools, guestState.pools),
     tasks: mergeById(accountState.tasks, guestState.tasks),
     studyTimer: guestState.studyTimer || accountState.studyTimer,
-    settings: guestState.settings,
+    settings: {
+      ...guestState.settings,
+      tutorialCompleted: Boolean(
+        guestState.settings?.tutorialCompleted || accountState.settings?.tutorialCompleted,
+      ),
+    },
   }, createId);
 }

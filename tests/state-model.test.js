@@ -57,6 +57,7 @@ test("merges guest planner data into an account without replacing unrelated clou
   assert.deepEqual(merged.settings, {
     subjects: ["ゲスト科目"],
     periodCount: 4,
+    tutorialCompleted: false,
   });
 });
 

@@ -241,6 +241,7 @@
       <button class="menu-item" type="button" data-menu-record>記録 <span aria-hidden="true">→</span></button>
       <button class="menu-item" type="button" data-menu-announcements>お知らせ <span class="menu-unread-badge" data-menu-unread-badge aria-label="未読のお知らせあり" hidden></span><span aria-hidden="true">→</span></button>
       <button class="menu-item" type="button" data-menu-settings>設定 <span aria-hidden="true">→</span></button>
+      <button class="menu-item" type="button" data-menu-help>使い方 <span aria-hidden="true">→</span></button>
       <a class="menu-item admin-menu-item" href="./admin" data-admin-page-link hidden>管理者ページ <span aria-hidden="true">→</span></a>
     </dialog>
 
@@ -727,6 +728,60 @@
         <div class="modal-actions"><button class="button button-quiet" type="button" data-close-dialog>キャンセル</button><button class="button button-primary" type="submit">記録を追加</button></div>
       </form>
     </dialog>
+
+
+    <dialog id="tutorial-prompt-dialog" class="modal" aria-labelledby="tutorial-prompt-title">
+      <div class="modal-heading">
+        <div><p class="eyebrow">TUTORIAL</p><h2 id="tutorial-prompt-title">使い方ツアーを見ますか？</h2></div>
+        <button class="icon-button" type="button" data-tutorial-prompt-decline aria-label="閉じる">×</button>
+      </div>
+      <p class="modal-description">Study Planner の考え方と、イベント・長期計画・週間プール・今日のToDoの追加の仕方を、実際の登録をしながら案内します。途中でやめることもできます。後からメニューの「使い方」でも見返せます。</p>
+      <div class="modal-actions">
+        <button class="button button-quiet" type="button" data-tutorial-prompt-decline>見ない</button>
+        <button class="button button-primary" type="button" data-tutorial-prompt-start>ツアーを見る</button>
+      </div>
+    </dialog>
+
+    <dialog id="help-dialog" class="modal help-dialog" aria-labelledby="help-title">
+      <div class="modal-heading">
+        <div><p class="eyebrow">HELP</p><h2 id="help-title">使い方</h2></div>
+        <button class="icon-button" type="button" data-close-dialog aria-label="閉じる">×</button>
+      </div>
+      <section aria-labelledby="help-slides-heading">
+        <h3 id="help-slides-heading">基本の流れ</h3>
+        <div class="help-slide" data-help-slide aria-live="polite"></div>
+        <div class="help-slide-controls">
+          <button class="button button-quiet button-small" type="button" data-help-slide-prev>前へ</button>
+          <span class="help-slide-count" data-help-slide-count></span>
+          <button class="button button-secondary button-small" type="button" data-help-slide-next>次へ</button>
+        </div>
+      </section>
+      <section aria-labelledby="help-colors-heading">
+        <h3 id="help-colors-heading">カードの色の意味</h3>
+        <ul class="help-legend" data-help-legend></ul>
+      </section>
+      <section aria-labelledby="help-faq-heading">
+        <h3 id="help-faq-heading">よくある疑問</h3>
+        <div data-help-faq></div>
+      </section>
+      <div class="modal-actions">
+        <button class="button button-quiet" type="button" data-close-dialog>閉じる</button>
+        <button class="button button-primary" type="button" data-help-restart-tour>ツアーをもう一度見る</button>
+      </div>
+    </dialog>
+
+    <div class="tutorial-highlight" data-tutorial-highlight hidden aria-hidden="true"></div>
+    <section class="tutorial-card" data-tutorial-card hidden role="dialog" aria-modal="false" aria-labelledby="tutorial-step-title">
+      <p class="eyebrow" data-tutorial-step-count></p>
+      <h2 id="tutorial-step-title" data-tutorial-step-title></h2>
+      <p class="tutorial-step-body" data-tutorial-step-body></p>
+      <div class="tutorial-actions">
+        <button class="button button-quiet button-small" type="button" data-tutorial-end>ツアーをやめる</button>
+        <button class="button button-secondary button-small" type="button" data-tutorial-skip>このステップを飛ばす</button>
+        <button class="button button-primary button-small" type="button" data-tutorial-action hidden></button>
+        <button class="button button-primary button-small" type="button" data-tutorial-next>次へ</button>
+      </div>
+    </section>
 
     <script type="module" src="./app.js"></script>
   </body>

@@ -48,6 +48,14 @@ import {
   stripStudyRecords,
 } from "./modules/study-records.js";
 import { getDurationSeconds } from "./modules/study-time.js";
+import {
+  TUTORIAL_COLOR_LEGEND,
+  TUTORIAL_FAQS,
+  TUTORIAL_STEPS,
+  shouldOfferTutorial,
+  tutorialActionCompleted,
+  tutorialSnapshot,
+} from "./modules/tutorial.js";
 import { hasAdminRole } from "./modules/admin-access.js";
 
 const LEGACY_STORAGE_KEY = "study-agile-state-v1";
@@ -431,6 +439,10 @@ const elements = {
   connectGoogleStatus: document.querySelector("[data-connect-google-status]"),
   accountDeleteSection: document.querySelector("[data-account-delete-section]"),
   menuDialog: document.querySelector("#menu-dialog"),
+  tutorialPromptDialog: document.querySelector("#tutorial-prompt-dialog"),
+  helpDialog: document.querySelector("#help-dialog"),
+  tutorialCard: document.querySelector("[data-tutorial-card]"),
+  tutorialHighlight: document.querySelector("[data-tutorial-highlight]"),
   contactDialog: document.querySelector("#contact-dialog"),
   adminPageLink: document.querySelector("[data-admin-page-link]"),
   bottomNav: document.querySelector(".bottom-nav"),
@@ -518,6 +530,10 @@ let systemMaintenanceMessage = "";
 let authSignInInProgress = false;
 let googleAuthAttemptInProgress = false;
 let deferredGoogleAuthUser = null;
+let tutorialPromptChecked = false;
+let tutorialStepIndex = -1;
+let tutorialPendingAction = null;
+let helpSlideIndex = 0;
 let rejectedGoogleAuthUserId = "";
 function createId() {
   return crypto.randomUUID();
@@ -934,6 +950,7 @@ async function loadUserState(user) {
   const minimumCompletionsReconciled = reconcileMinimumCompletions();
   if (schedulesMoved || taskProgressReconciled || pastTasksCompleted || minimumCompletionsReconciled) saveState();
   else render();
+  maybeOfferTutorial();
 }
 
 function handleAuthStateChange(user) {
@@ -981,6 +998,7 @@ function handleAuthStateChange(user) {
       const minimumCompletionsReconciled = reconcileMinimumCompletions();
       if (schedulesMoved || pastTasksCompleted || minimumCompletionsReconciled) saveState();
       else render();
+      maybeOfferTutorial();
       return;
     }
     if (guestWasActive && consentVersion === TERMS_VERSION) {
@@ -996,6 +1014,7 @@ function handleAuthStateChange(user) {
       const minimumCompletionsReconciled = reconcileMinimumCompletions();
       if (schedulesMoved || pastTasksCompleted || minimumCompletionsReconciled) saveState();
       else render();
+      maybeOfferTutorial();
       return;
     }
   } catch (error) {
@@ -1245,6 +1264,7 @@ elements.guestSignInButton.addEventListener("click", () => {
     const minimumCompletionsReconciled = reconcileMinimumCompletions();
     if (schedulesMoved || pastTasksCompleted || minimumCompletionsReconciled) saveState();
     else render();
+    maybeOfferTutorial();
   } catch (error) {
     console.error("ゲストデータを読み込めませんでした。", error);
     setAuthMessage("ゲストデータを読み込めませんでした。このブラウザの保存状態を確認してください。", true);
@@ -3821,7 +3841,7 @@ document.querySelector("#settings-form").addEventListener("submit", (event) => {
     .map((row) => [row.dataset.originalSubject, row.querySelector('[name="subject"]').value.trim()]));
   const previousSettings = state.settings;
   const previousRecordSubjects = subjectRecords.map((record) => record.subject);
-  state.settings = { subjects, periodCount };
+  state.settings = { subjects, periodCount, tutorialCompleted: Boolean(previousSettings.tutorialCompleted) };
   subjectRecords.forEach((record) => {
     if (renamedSubjects.has(record.subject)) record.subject = renamedSubjects.get(record.subject);
   });
@@ -5192,6 +5212,265 @@ document.addEventListener("toggle", (event) => {
 // メニューの矢印をアイコンにする
 elements.menuDialog.querySelectorAll(".menu-item").forEach((item) => {
   item.innerHTML = item.innerHTML.replace("→", ICONS.arrowRight);
+});
+
+// ===== チュートリアル（ガイドツアー＋ヘルプ） =====
+// ツアーを見たかどうかは状態データの設定（settings.tutorialCompleted）に保存し、
+// ゲストはローカル、ログイン時はクラウド同期で複数端末に共有する。
+
+function markTutorialCompleted() {
+  if (state.settings.tutorialCompleted) return;
+  state.settings = { ...state.settings, tutorialCompleted: true };
+  saveState();
+}
+
+function maybeOfferTutorial() {
+  if (tutorialPromptChecked) return;
+  tutorialPromptChecked = true;
+  if (!authenticatedViewReady || elements.dashboard.hidden) return;
+  if (!shouldOfferTutorial(state)) return;
+  if (document.querySelector("dialog[open]")) return;
+  elements.tutorialPromptDialog.showModal();
+  elements.tutorialPromptDialog
+    .querySelector("[data-tutorial-prompt-start]")?.focus();
+}
+
+function positionTutorialHighlight() {
+  const step = TUTORIAL_STEPS[tutorialStepIndex];
+  const target = step?.target ? document.querySelector(step.target) : null;
+  if (!target || elements.tutorialCard.hidden) {
+    elements.tutorialHighlight.hidden = true;
+    return;
+  }
+  const rect = target.getBoundingClientRect();
+  const highlight = elements.tutorialHighlight;
+  highlight.hidden = false;
+  highlight.style.left = `${rect.left + window.scrollX - 4}px`;
+  highlight.style.top = `${rect.top + window.scrollY - 4}px`;
+  highlight.style.width = `${rect.width + 8}px`;
+  highlight.style.height = `${rect.height + 8}px`;
+}
+
+function renderTutorialStep() {
+  const step = TUTORIAL_STEPS[tutorialStepIndex];
+  if (!step) {
+    endTutorial();
+    return;
+  }
+  const card = elements.tutorialCard;
+  card.hidden = false;
+  card.querySelector("[data-tutorial-step-count]").textContent =
+    `使い方ツアー ${tutorialStepIndex + 1} / ${TUTORIAL_STEPS.length}`;
+  card.querySelector("[data-tutorial-step-title]").textContent = step.title;
+  card.querySelector("[data-tutorial-step-body]").textContent = step.body;
+  const actionButton = card.querySelector("[data-tutorial-action]");
+  const actionAvailable = Boolean(step.action && tutorialActionButton(step));
+  actionButton.hidden = !actionAvailable;
+  if (actionAvailable) actionButton.textContent = tutorialActionLabel(step);
+  card.querySelector("[data-tutorial-next]").textContent =
+    tutorialStepIndex === TUTORIAL_STEPS.length - 1 ? "終わる" : "次へ";
+  card.querySelector("[data-tutorial-skip]").hidden =
+    tutorialStepIndex === TUTORIAL_STEPS.length - 1;
+  // 対象要素へスクロールしてハイライトする。見つからなければスライド表示のみ。
+  const target = step.target ? document.querySelector(step.target) : null;
+  if (target) {
+    target.scrollIntoView({ behavior: "smooth", block: "start" });
+    window.setTimeout(positionTutorialHighlight, 350);
+  } else {
+    elements.tutorialHighlight.hidden = true;
+  }
+  positionTutorialHighlight();
+  (actionAvailable ? actionButton : card.querySelector("[data-tutorial-next]"))?.focus();
+}
+
+// 実操作ステップで実際に押す既存ボタンを探す。登録処理は既存フローを再利用する。
+function tutorialActionButton(step) {
+  switch (step.action) {
+    case "event":
+      return document.querySelector('#events-long-term [data-open-dialog="event-dialog"]');
+    case "goal": {
+      const event = state.events[state.events.length - 1];
+      return event ? document.querySelector(`[data-add-goal="${CSS.escape(event.id)}"]`) : null;
+    }
+    case "pool-task": {
+      const pool = state.pools.find((item) => item.status === "active"
+        && !state.tasks.some((task) => task.date === today && task.poolId === item.id));
+      if (pool) return document.querySelector(`[data-add-task="${CSS.escape(pool.id)}"]`);
+      const goal = state.goals[state.goals.length - 1];
+      return goal ? document.querySelector(`[data-add-pool="${CSS.escape(goal.id)}"]`) : null;
+    }
+    case "record": {
+      const task = state.tasks.find((item) => !item.dailyTodo && item.date === today
+        && item.status !== "closed");
+      return task ? document.querySelector(`[data-complete-task="${CSS.escape(task.id)}"]`) : null;
+    }
+    case "quiz":
+      return document.querySelector('#quiz-schedule [data-open-dialog="quiz-dialog"]');
+    default:
+      return null;
+  }
+}
+
+function tutorialActionLabel(step) {
+  if (step.action === "pool-task"
+    && !state.pools.some((pool) => pool.status === "active")) {
+    return "週間プールを作成する";
+  }
+  return step.actionLabel;
+}
+
+// 実操作の完了判定に使うアクション種別。プール未作成時はまずプール作成を待つ。
+function tutorialPendingKind(step) {
+  if (step.action === "pool-task"
+    && !state.pools.some((pool) => pool.status === "active")) {
+    return "pool";
+  }
+  return step.action;
+}
+
+function startTutorialAction() {
+  const step = TUTORIAL_STEPS[tutorialStepIndex];
+  const button = step ? tutorialActionButton(step) : null;
+  if (!step || !button) {
+    renderTutorialStep();
+    return;
+  }
+  tutorialPendingAction = {
+    kind: tutorialPendingKind(step),
+    before: tutorialSnapshot(state),
+  };
+  elements.tutorialCard.hidden = true;
+  elements.tutorialHighlight.hidden = true;
+  button.click();
+  // ダイアログが開かなかった場合はツアー表示に戻す。
+  window.setTimeout(() => {
+    if (tutorialPendingAction && !document.querySelector("dialog[open]")) {
+      tutorialPendingAction = null;
+      renderTutorialStep();
+    }
+  }, 300);
+}
+
+// 登録ダイアログが閉じたとき、実操作が完了していれば次へ、
+// キャンセルなら同じステップへ戻る。
+document.addEventListener("close", (event) => {
+  if (!tutorialPendingAction) return;
+  if (!(event.target instanceof HTMLDialogElement)) return;
+  const registrationDialogs = [
+    elements.eventDialog, elements.goalDialog, elements.poolDialog,
+    elements.taskDialog, elements.completeDialog, elements.quizDialog,
+  ];
+  if (!registrationDialogs.includes(event.target)) return;
+  const pending = tutorialPendingAction;
+  tutorialPendingAction = null;
+  const completed = tutorialActionCompleted(
+    pending.kind,
+    pending.before,
+    tutorialSnapshot(state),
+  );
+  window.setTimeout(() => {
+    if (completed && pending.kind !== "pool") tutorialStepIndex += 1;
+    renderTutorialStep();
+  }, 50);
+}, true);
+
+function startTutorial() {
+  closeMenuDialog();
+  if (elements.helpDialog.open) elements.helpDialog.close();
+  if (elements.tutorialPromptDialog.open) elements.tutorialPromptDialog.close();
+  elements.calendarView.hidden = true;
+  elements.recordingView.hidden = true;
+  elements.settingsView.hidden = true;
+  elements.announcementsView.hidden = true;
+  elements.dashboard.hidden = false;
+  tutorialStepIndex = 0;
+  tutorialPendingAction = null;
+  render();
+  renderTutorialStep();
+}
+
+function endTutorial({ openHelp = false } = {}) {
+  tutorialStepIndex = -1;
+  tutorialPendingAction = null;
+  elements.tutorialCard.hidden = true;
+  elements.tutorialHighlight.hidden = true;
+  markTutorialCompleted();
+  if (openHelp) openHelpDialog();
+}
+
+function renderHelpSlide() {
+  const step = TUTORIAL_STEPS[helpSlideIndex];
+  const slide = elements.helpDialog.querySelector("[data-help-slide]");
+  slide.innerHTML = `<h4>${escapeHtml(step.title)}</h4><p>${escapeHtml(step.body)}</p>`;
+  elements.helpDialog.querySelector("[data-help-slide-count]").textContent =
+    `${helpSlideIndex + 1} / ${TUTORIAL_STEPS.length}`;
+  elements.helpDialog.querySelector("[data-help-slide-prev]").disabled = helpSlideIndex === 0;
+  elements.helpDialog.querySelector("[data-help-slide-next]").disabled =
+    helpSlideIndex === TUTORIAL_STEPS.length - 1;
+}
+
+function openHelpDialog() {
+  closeMenuDialog();
+  helpSlideIndex = 0;
+  renderHelpSlide();
+  elements.helpDialog.querySelector("[data-help-legend]").innerHTML =
+    TUTORIAL_COLOR_LEGEND.map((item) => `<li><span class="help-legend-swatch ${item.className}" aria-hidden="true"></span><span><strong>${escapeHtml(item.label)}</strong>：${escapeHtml(item.description)}</span></li>`).join("");
+  elements.helpDialog.querySelector("[data-help-faq]").innerHTML =
+    TUTORIAL_FAQS.map((item) => `<div class="help-faq-item"><h4>${escapeHtml(item.question)}</h4><p>${escapeHtml(item.answer)}</p></div>`).join("");
+  if (!elements.helpDialog.open) elements.helpDialog.showModal();
+}
+
+document.querySelector("[data-tutorial-prompt-start]")?.addEventListener("click", () => {
+  startTutorial();
+});
+document.querySelectorAll("[data-tutorial-prompt-decline]").forEach((button) => {
+  button.addEventListener("click", () => {
+    if (elements.tutorialPromptDialog.open) elements.tutorialPromptDialog.close();
+    markTutorialCompleted();
+  });
+});
+elements.tutorialPromptDialog?.addEventListener("close", () => {
+  // Esc等で閉じた場合も「見ない」と同じ扱いにして、次回から誘わない。
+  if (tutorialStepIndex < 0) markTutorialCompleted();
+});
+elements.tutorialCard?.querySelector("[data-tutorial-next]")?.addEventListener("click", () => {
+  if (tutorialStepIndex >= TUTORIAL_STEPS.length - 1) {
+    endTutorial({ openHelp: true });
+    return;
+  }
+  tutorialStepIndex += 1;
+  renderTutorialStep();
+});
+elements.tutorialCard?.querySelector("[data-tutorial-skip]")?.addEventListener("click", () => {
+  tutorialStepIndex += 1;
+  renderTutorialStep();
+});
+elements.tutorialCard?.querySelector("[data-tutorial-end]")?.addEventListener("click", () => {
+  endTutorial();
+});
+elements.tutorialCard?.querySelector("[data-tutorial-action]")?.addEventListener("click", () => {
+  startTutorialAction();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && tutorialStepIndex >= 0 && !tutorialPendingAction) {
+    endTutorial();
+  }
+});
+window.addEventListener("resize", positionTutorialHighlight);
+window.addEventListener("scroll", positionTutorialHighlight, { passive: true });
+document.querySelector("[data-menu-help]")?.addEventListener("click", () => {
+  openHelpDialog();
+});
+elements.helpDialog?.querySelector("[data-help-slide-prev]")?.addEventListener("click", () => {
+  helpSlideIndex = Math.max(0, helpSlideIndex - 1);
+  renderHelpSlide();
+});
+elements.helpDialog?.querySelector("[data-help-slide-next]")?.addEventListener("click", () => {
+  helpSlideIndex = Math.min(TUTORIAL_STEPS.length - 1, helpSlideIndex + 1);
+  renderHelpSlide();
+});
+elements.helpDialog?.querySelector("[data-help-restart-tour]")?.addEventListener("click", () => {
+  startTutorial();
 });
 
 // ===== 科目の編集モード =====
