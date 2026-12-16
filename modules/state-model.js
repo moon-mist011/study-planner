@@ -265,6 +265,90 @@ export function carryPoolOver(pool, today, memo) {
   return true;
 }
 
+// 旧方式の繰り越しで残った終了扱い（closed）プールの手動統合。
+// 旧→新のリンクが保存されていないため統合先は推測せず、ユーザーが候補から選ぶ。
+// 候補は同じ長期計画（goalId）に属する他のプール。goalId が無いプール
+// （予定由来など）は sourceGoalId / sourceQuizId の一致で候補を出す。
+// 並びは終了扱いでないものを先に、その中では期間が新しい順。
+function poolsShareMergeSource(pool, other) {
+  if (pool.goalId && other.goalId) return pool.goalId === other.goalId;
+  if (pool.sourceGoalId && other.sourceGoalId) return pool.sourceGoalId === other.sourceGoalId;
+  if (pool.sourceQuizId && other.sourceQuizId) return pool.sourceQuizId === other.sourceQuizId;
+  return false;
+}
+
+export function listClosedPoolMergeCandidates(pools, closedPool) {
+  if (!closedPool || closedPool.status !== "closed") return [];
+  return (Array.isArray(pools) ? pools : [])
+    .filter((pool) => pool.id !== closedPool.id && poolsShareMergeSource(closedPool, pool))
+    .sort((a, b) => {
+      const closedOrder = Number(a.status === "closed") - Number(b.status === "closed");
+      if (closedOrder) return closedOrder;
+      return (b.end || "").localeCompare(a.end || "")
+        || (b.start || "").localeCompare(a.start || "");
+    });
+}
+
+// 終了扱いプールを統合先へ統合して削除する。
+// - 紐づくタスクの poolId を統合先へ付け替える（タスク・実績・日別ログは消さない）。
+// - 統合先の目標量に旧プールの完了量を加算する。旧方式では新プールの目標量が
+//   旧プールの残り量だったため、統合後の目標量は元の目標量に戻る
+//   （旧: 目標10・完了4・残り6、新: 目標6 → 統合後: 目標10）。
+// - 統合先の完了量フィールドにも旧プールの完了量を加算して整合させる。
+//   完了量は syncTaskProgress がタスクの actual 合計から再計算する前提で、
+//   付け替え後はその再計算結果と一致する。
+// - poolId の無いタスクで旧プールへ集計されていたもの（sourceGoalId /
+//   sourceQuizId 一致）は、統合先が同じ集計キーを持たない場合に限り
+//   poolId を付けて付け替え、実績が長期計画の完了量から消えないようにする。
+// 統合先が未選択・存在しない・自分自身・別の長期計画の場合は何も変えず false。
+// 統合先が終了扱いでも統合できる（候補では後ろに並ぶ）。その場合は統合先を
+// さらに別のプールへ統合して片付けられる。二重実行は旧プールが既に無いため false。
+export function mergeClosedPool(state, closedPoolId, targetPoolId) {
+  const pools = Array.isArray(state?.pools) ? state.pools : [];
+  const tasks = Array.isArray(state?.tasks) ? state.tasks : [];
+  const closedPool = pools.find((pool) => pool.id === closedPoolId);
+  const targetPool = pools.find((pool) => pool.id === targetPoolId);
+  if (!closedPool || closedPool.status !== "closed") return false;
+  if (!targetPool || targetPool.id === closedPool.id) return false;
+  if (!poolsShareMergeSource(closedPool, targetPool)) return false;
+
+  const closedCompleted = Math.max(0, Number(closedPool.completed || 0));
+  tasks.forEach((task) => {
+    if (task.poolId === closedPool.id) {
+      task.poolId = targetPool.id;
+    } else if (!task.poolId && (
+      (closedPool.sourceGoalId && task.sourceGoalId === closedPool.sourceGoalId
+        && targetPool.sourceGoalId !== closedPool.sourceGoalId)
+      || (closedPool.sourceQuizId && task.quizId === closedPool.sourceQuizId
+        && targetPool.sourceQuizId !== closedPool.sourceQuizId)
+    )) {
+      task.poolId = targetPool.id;
+    }
+  });
+  targetPool.target = Math.max(0, Number(targetPool.target || 0)) + closedCompleted;
+  targetPool.completed = Math.max(0, Number(targetPool.completed || 0)) + closedCompleted;
+  state.pools = pools.filter((pool) => pool.id !== closedPool.id);
+  return true;
+}
+
+// 統合せずに削除してよいのは、紐づくタスクが無く完了量も0の終了扱いプールだけ。
+// タスクや完了量があるプールを単に消すと、実績が長期計画の完了量から消えるため
+// 統合先の選択を必須にする（mergeClosedPool を使う）。
+export function canDeleteClosedPool(state, closedPoolId) {
+  const pools = Array.isArray(state?.pools) ? state.pools : [];
+  const tasks = Array.isArray(state?.tasks) ? state.tasks : [];
+  const closedPool = pools.find((pool) => pool.id === closedPoolId);
+  if (!closedPool || closedPool.status !== "closed") return false;
+  if (Number(closedPool.completed || 0) !== 0) return false;
+  return !tasks.some((task) => task.poolId === closedPool.id);
+}
+
+export function deleteClosedPool(state, closedPoolId) {
+  if (!canDeleteClosedPool(state, closedPoolId)) return false;
+  state.pools = state.pools.filter((pool) => pool.id !== closedPoolId);
+  return true;
+}
+
 export function reconcileInPeriodStatuses(pools, tasks, today) {
   let changed = false;
 

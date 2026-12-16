@@ -419,6 +419,13 @@ button.calendar-cell:hover { background: #f6f8fa; }
 .quick-amounts button:hover { background: #e8edf3; }
 .quick-amounts button.quick-minus { border-color: #c5d4e8; color: #4273b8; background: #f3f8ff; }
 .quick-amounts button.quick-minus:hover { background: #e7f0fd; }
+.merge-pool-list { display: grid; gap: 8px; max-height: min(50vh, 420px); overflow-y: auto; }
+.modal .merge-pool-option { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid #dfe2e5; border-radius: 8px; cursor: pointer; }
+.modal .merge-pool-option:has(input:checked) { border-color: #758cad; background: #f3f8ff; }
+.modal .merge-pool-option input { width: auto; height: auto; flex: 0 0 auto; }
+.merge-pool-option > span { display: grid; gap: 3px; }
+.merge-pool-option strong { color: var(--ink); font-size: 12px; }
+.merge-pool-option small { color: #828890; font-size: 10px; font-weight: 400; }
 .carry-overdue-list { display: grid; gap: 10px; }
 .carry-overdue-row { display: grid !important; grid-template-columns: minmax(0, 1fr) 150px; gap: 12px; align-items: center; }
 .carry-overdue-row > span:first-child { display: grid; gap: 3px; }

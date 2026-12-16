@@ -17,8 +17,12 @@ import {
   MAX_SUBJECT_LENGTH,
   MAX_SUBJECTS,
   getGoalOverdueStage,
+  canDeleteClosedPool,
   carryPoolOver,
+  deleteClosedPool,
   getPoolDisplayPlacement,
+  listClosedPoolMergeCandidates,
+  mergeClosedPool,
   getScheduleOverdueStage,
   getTaskOverdueStage,
   isPastQuizSchedule,
@@ -2631,7 +2635,7 @@ function renderPoolCard(pool) {
   const buttons = active
     ? `${hasTodayTask ? "" : `<button class="text-button" type="button" data-add-task="${escapeHtml(pool.id)}">＋ 今日のToDoへ</button>`}
        <button class="text-button" type="button" data-carry-pool="${escapeHtml(pool.id)}"${remaining === 0 ? " disabled" : ""}>残りを繰り越す</button>`
-    : `<span class="badge">終了</span>`;
+    : `<span class="badge">終了</span><button class="text-button" type="button" data-merge-closed-pool="${escapeHtml(pool.id)}">統合して削除</button>`;
   const poolDescription = `${escapeHtml(pool.goalTitle || "長期計画")}から`;
   const deadline = pool.deadline ? ` ・ 提出 ${formatDate(pool.deadline)}` : "";
   const previousIncomplete = getPoolDisplayPlacement(pool, state.tasks, today) === "previous-incomplete";
@@ -2708,6 +2712,71 @@ function showAppConfirm({ title = "操作の確認", message, confirmLabel = "�
     }, { once: true });
     dialog.showModal();
   });
+}
+
+// 旧方式の繰り越しで残った終了扱いプールを、同じ長期計画の別プールへ統合して削除する。
+// 統合先は推測せず候補から選んでもらう。タスクや完了量があるプールは、単に消すと
+// 実績が長期計画の完了量から消えるため統合先の選択を必須にし、タスク無し・完了量0の
+// 場合だけ「統合せず削除」も選べる。
+function openMergeClosedPoolDialog(poolId) {
+  const pool = state.pools.find((item) => item.id === poolId);
+  if (!pool || pool.status !== "closed") return;
+  const candidates = listClosedPoolMergeCandidates(state.pools, pool);
+  const deletable = canDeleteClosedPool(state, pool.id);
+  const unit = pool.unit || "";
+  const candidateRows = candidates.map((candidate) => `
+      <label class="merge-pool-option">
+        <input type="radio" name="merge-target" value="${escapeHtml(candidate.id)}" />
+        <span><strong>${formatDate(candidate.start)} — ${formatDate(candidate.end)}${candidate.status === "closed" ? "（終了）" : ""}</strong>
+        <small>${escapeHtml(candidate.title)} ・ ${candidate.completed} / ${candidate.target} ${escapeHtml(candidate.unit || unit)} 完了</small></span>
+      </label>`).join("");
+  const deleteRow = deletable ? `
+      <label class="merge-pool-option">
+        <input type="radio" name="merge-target" value="" />
+        <span><strong>統合せず削除</strong>
+        <small>関連するToDoが無く完了量も0のため、進捗は消えません。</small></span>
+      </label>` : "";
+  const guidance = candidates.length || deletable
+    ? `「${pool.title}」（${formatDate(pool.start)} — ${formatDate(pool.end)}、${pool.completed} / ${pool.target} ${unit} 完了）の進捗と関連するToDoを、統合先へ引き継いでこのプールを削除します。統合先の目標量には、このプールの完了量（${pool.completed} ${unit}）が加算されます。${deletable ? "" : "関連するToDoや完了量があるため、進捗を消さないよう統合先の選択が必要です。"}`
+    : `「${pool.title}」には関連するToDoや完了量がありますが、同じ長期計画の統合先プールがありません。単に削除すると実績が長期計画の完了量から消えてしまうため、ここでは削除できません。`;
+  const dialog = document.createElement("dialog");
+  dialog.className = "modal app-confirm";
+  dialog.innerHTML = `
+      <div class="modal-heading"><h2>終了した週間プールを統合して削除</h2></div>
+      <p class="modal-description">${escapeHtml(guidance)}</p>
+      ${candidates.length || deletable ? `<div class="merge-pool-list">${candidateRows}${deleteRow}</div>` : ""}
+      <p class="form-error" data-merge-error></p>
+      <div class="modal-actions">
+        <button type="button" class="button button-quiet" data-merge-cancel>${candidates.length || deletable ? "キャンセル" : "閉じる"}</button>
+        ${candidates.length || deletable ? '<button type="button" class="button button-danger" data-merge-ok>統合して削除</button>' : ""}
+      </div>`;
+  document.body.append(dialog);
+  dialog.querySelector("[data-merge-cancel]").addEventListener("click", () => dialog.close());
+  dialog.querySelector("[data-merge-ok]")?.addEventListener("click", () => {
+    const selected = dialog.querySelector('input[name="merge-target"]:checked');
+    if (!selected) {
+      const error = dialog.querySelector("[data-merge-error]");
+      error.textContent = "統合先を選んでください。";
+      error.classList.add("visible");
+      return;
+    }
+    const targetPoolId = selected.value;
+    const done = targetPoolId
+      ? mergeClosedPool(state, pool.id, targetPoolId)
+      : deleteClosedPool(state, pool.id);
+    if (!done) {
+      const error = dialog.querySelector("[data-merge-error]");
+      error.textContent = "統合できませんでした。再読み込みしてから、もう一度お試しください。";
+      error.classList.add("visible");
+      return;
+    }
+    if (targetPoolId) syncTaskProgress(targetPoolId);
+    dialog.close();
+    saveState();
+    showToast(targetPoolId ? "週間プールを統合して削除しました。" : "週間プールを削除しました。");
+  });
+  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  dialog.showModal();
 }
 
 function saveStateAndClose(dialog, form) {
@@ -3654,6 +3723,11 @@ document.addEventListener("click", (event) => {
   const carryButton = event.target.closest("[data-carry-pool]");
   if (carryButton) {
     carryPool(carryButton.dataset.carryPool);
+    return;
+  }
+  const mergeClosedPoolButton = event.target.closest("[data-merge-closed-pool]");
+  if (mergeClosedPoolButton) {
+    openMergeClosedPoolDialog(mergeClosedPoolButton.dataset.mergeClosedPool);
     return;
   }
   const returnTaskButton = event.target.closest("[data-return-task]");

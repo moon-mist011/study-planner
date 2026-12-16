@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
+  canDeleteClosedPool,
   carryPoolOver,
+  deleteClosedPool,
+  listClosedPoolMergeCandidates,
   getGoalOverdueStage,
   getPoolDisplayPlacement,
   getScheduleOverdueStage,
@@ -15,6 +18,7 @@ import {
   isTaskCompletedOnDate,
   isTaskMinimumAchieved,
   didReachMinimum,
+  mergeClosedPool,
   mergeGuestState,
   normalizeState,
   getLapProgress,
@@ -568,4 +572,185 @@ test("a pool with no remaining amount or a closed pool cannot be carried over", 
   assert.equal(closed.start, "2026-12-06");
   assert.equal(closed.status, "closed");
   assert.equal(carryPoolOver(null, "2026-12-16", ""), false);
+});
+
+// 旧方式の繰り越しで残った終了扱いプールと、その繰り越し先プールのペア。
+// 旧: 目標10・完了4・残り6、新: 目標6（残り量）・完了2。
+function closedPoolPairState() {
+  return {
+    goals: [{ id: "goal-1", title: "教材", total: 10, laps: 1, completed: 6 }],
+    pools: [
+      {
+        id: "pool-old", goalId: "goal-1", title: "教材", subject: "数学", unit: "ページ",
+        start: "2026-12-06", end: "2026-12-12", target: 10, completed: 4, status: "closed",
+      },
+      {
+        id: "pool-new", goalId: "goal-1", title: "教材", subject: "数学", unit: "ページ",
+        start: "2026-12-13", end: "2026-12-19", target: 6, completed: 2, status: "active",
+      },
+    ],
+    tasks: [
+      {
+        id: "task-1", poolId: "pool-old", actual: 3, completed: true,
+        studyLogs: [{ date: "2026-12-08", seconds: 600, amount: 3 }],
+      },
+      { id: "task-2", poolId: "pool-old", actual: 1, completed: true, studyLogs: [{ date: "2026-12-10", seconds: 0, amount: 1 }] },
+      { id: "task-3", poolId: "pool-new", actual: 2, completed: false, studyLogs: [{ date: "2026-12-14", seconds: 0, amount: 2 }] },
+    ],
+  };
+}
+
+// syncTaskProgress（app.js）と同じ集計: プール完了量はタスク actual 合計、
+// 長期計画完了量は関連プールの完了量合計（上限あり）。
+function goalCompletedFromTasks(state) {
+  return Math.min(
+    state.goals[0].total * state.goals[0].laps,
+    state.pools
+      .filter((pool) => pool.goalId === "goal-1")
+      .reduce((total, pool) => total + state.tasks
+        .filter((task) => task.poolId === pool.id)
+        .reduce((sum, task) => sum + Number(task.actual || 0), 0), 0),
+  );
+}
+
+test("merging a closed pool moves tasks, adds its completed amount to the target, and removes it", () => {
+  const state = closedPoolPairState();
+  const goalCompletedBefore = goalCompletedFromTasks(state);
+  assert.equal(goalCompletedBefore, 6);
+
+  assert.equal(mergeClosedPool(state, "pool-old", "pool-new"), true);
+
+  // 旧プールは消えて1件だけ残る
+  assert.deepEqual(state.pools.map((pool) => pool.id), ["pool-new"]);
+  const target = state.pools[0];
+  // 目標量は元の目標量に戻る（新6 + 旧の完了量4 = 10）、完了量は合算（2 + 4 = 6）
+  assert.equal(target.target, 10);
+  assert.equal(target.completed, 6);
+  // タスクは全て統合先へ付け替えられ、実績・日別ログは消えない
+  assert.ok(state.tasks.every((task) => task.poolId === "pool-new"));
+  assert.deepEqual(state.tasks.map((task) => task.actual), [3, 1, 2]);
+  assert.deepEqual(state.tasks[0].studyLogs, [{ date: "2026-12-08", seconds: 600, amount: 3 }]);
+  // syncTaskProgress の再計算（タスク actual 合計）と完了量フィールドが一致し、
+  // 長期計画の完了量は統合前後で変わらない
+  const recomputed = state.tasks
+    .filter((task) => task.poolId === target.id)
+    .reduce((sum, task) => sum + task.actual, 0);
+  assert.equal(recomputed, target.completed);
+  assert.equal(goalCompletedFromTasks(state), goalCompletedBefore);
+});
+
+test("merge candidates are same-goal pools, non-closed first, newest period first", () => {
+  const closed = {
+    id: "pool-old", goalId: "goal-1", start: "2026-11-29", end: "2026-12-05",
+    target: 10, completed: 4, status: "closed",
+  };
+  const pools = [
+    closed,
+    { id: "pool-active-old", goalId: "goal-1", start: "2026-12-06", end: "2026-12-12", target: 6, completed: 0, status: "active" },
+    { id: "pool-active-new", goalId: "goal-1", start: "2026-12-13", end: "2026-12-19", target: 6, completed: 2, status: "active" },
+    { id: "pool-closed-newer", goalId: "goal-1", start: "2026-12-13", end: "2026-12-19", target: 6, completed: 1, status: "closed" },
+    { id: "pool-other-goal", goalId: "goal-2", start: "2026-12-13", end: "2026-12-19", target: 6, completed: 0, status: "active" },
+  ];
+  assert.deepEqual(
+    listClosedPoolMergeCandidates(pools, closed).map((pool) => pool.id),
+    ["pool-active-new", "pool-active-old", "pool-closed-newer"],
+  );
+  // 終了扱いでないプールには候補を出さない（ボタン自体も出さない前提）
+  assert.deepEqual(listClosedPoolMergeCandidates(pools, pools[1]), []);
+  assert.deepEqual(listClosedPoolMergeCandidates(pools, null), []);
+});
+
+test("merging without a valid target changes nothing", () => {
+  const attempts = [
+    ["pool-old", ""], // 統合先未選択
+    ["pool-old", null],
+    ["pool-old", "pool-old"], // 自分自身
+    ["pool-old", "pool-missing"], // 存在しない統合先
+    ["pool-new", "pool-old"], // 終了扱いでないプールが統合元
+    ["pool-missing", "pool-new"],
+  ];
+  attempts.forEach(([closedId, targetId]) => {
+    const state = closedPoolPairState();
+    const before = structuredClone(state);
+    assert.equal(mergeClosedPool(state, closedId, targetId), false);
+    assert.deepEqual(state, before);
+  });
+
+  // 別の長期計画のプールへは統合できない
+  const state = closedPoolPairState();
+  state.pools.push({
+    id: "pool-other", goalId: "goal-2", start: "2026-12-13", end: "2026-12-19",
+    target: 5, completed: 0, status: "active",
+  });
+  const before = structuredClone(state);
+  assert.equal(mergeClosedPool(state, "pool-old", "pool-other"), false);
+  assert.deepEqual(state, before);
+});
+
+test("merging twice is a no-op the second time", () => {
+  const state = closedPoolPairState();
+  assert.equal(mergeClosedPool(state, "pool-old", "pool-new"), true);
+  const afterFirst = structuredClone(state);
+  assert.equal(mergeClosedPool(state, "pool-old", "pool-new"), false);
+  assert.deepEqual(state, afterFirst);
+});
+
+test("a closed pool can be merged into another closed pool and then onwards", () => {
+  const state = closedPoolPairState();
+  state.pools[1].status = "closed";
+  state.pools.push({
+    id: "pool-current", goalId: "goal-1", start: "2026-12-20", end: "2026-12-26",
+    target: 4, completed: 0, status: "active",
+  });
+  assert.equal(mergeClosedPool(state, "pool-old", "pool-new"), true);
+  assert.equal(state.pools.find((pool) => pool.id === "pool-new").target, 10);
+  assert.equal(mergeClosedPool(state, "pool-new", "pool-current"), true);
+  assert.deepEqual(state.pools.map((pool) => pool.id), ["pool-current"]);
+  // 目標量: 4 + 統合時点の完了量6 = 10、完了量は6のまま引き継がれる
+  assert.equal(state.pools[0].target, 10);
+  assert.equal(state.pools[0].completed, 6);
+  assert.ok(state.tasks.every((task) => task.poolId === "pool-current"));
+});
+
+test("only an empty closed pool can be deleted without merging", () => {
+  const state = closedPoolPairState();
+  state.pools.push({
+    id: "pool-empty", goalId: "goal-1", start: "2026-11-29", end: "2026-12-05",
+    target: 10, completed: 0, status: "closed",
+  });
+  assert.equal(canDeleteClosedPool(state, "pool-empty"), true);
+  assert.equal(deleteClosedPool(state, "pool-empty"), true);
+  assert.ok(!state.pools.some((pool) => pool.id === "pool-empty"));
+
+  // タスクや完了量がある終了扱いプールは統合なしでは消せない
+  const before = structuredClone(state);
+  assert.equal(canDeleteClosedPool(state, "pool-old"), false);
+  assert.equal(deleteClosedPool(state, "pool-old"), false);
+  assert.deepEqual(state, before);
+
+  // 完了量0でもタスクが紐づいていれば消せない。進行中プールも消せない
+  const withTask = closedPoolPairState();
+  withTask.pools[0].completed = 0;
+  assert.equal(canDeleteClosedPool(withTask, "pool-old"), false);
+  assert.equal(canDeleteClosedPool(withTask, "pool-new"), false);
+  assert.equal(deleteClosedPool(withTask, "pool-new"), false);
+});
+
+test("merging keeps pool-less tasks counted through the closed pool's source goal", () => {
+  const state = closedPoolPairState();
+  state.pools[0].sourceGoalId = "goal-1";
+  state.tasks.push({ id: "task-loose", poolId: "", sourceGoalId: "goal-1", actual: 1, completed: true });
+  state.pools[0].completed = 5; // 紐づくタスク4 + poolId無しタスク1
+  assert.equal(mergeClosedPool(state, "pool-old", "pool-new"), true);
+  // 統合先は sourceGoalId を持たないため、poolId を付けて実績を保持する
+  assert.equal(state.tasks.find((task) => task.id === "task-loose").poolId, "pool-new");
+  assert.equal(state.pools[0].completed, 7);
+  assert.equal(state.pools[0].target, 11);
+});
+
+test("closed pool cards expose the merge-and-delete action", () => {
+  const appSource = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+  assert.match(appSource, /data-merge-closed-pool=/);
+  assert.match(appSource, /統合して削除/);
+  assert.match(appSource, /openMergeClosedPoolDialog/);
 });
