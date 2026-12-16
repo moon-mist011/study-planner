@@ -5,7 +5,7 @@ export const TUTORIAL_STEPS = [
   {
     id: "philosophy",
     title: "大きい目標を、今日やる分まで落とす",
-    body: "Study Planner は「イベント → 長期計画 → 週間プール → 今日のToDo」の順に計画を細かくしていきます。試験などのイベントに対して教材ごとの長期計画を立て、今週進める分を週間プールへ切り出し、その中から今日やる分だけを今日のToDoに選びます。日ごとの予定を先に全部決めるのではなく、その日の調子に合わせて選べるのがこのアプリの考え方です。",
+    body: "Study Planner は「イベント → 長期計画 → 週間プール → 今日のToDo」の順に計画を細かくしていきます。試験などのイベントに対して教材ごとの長期計画を立て、その全体量から今週進める分を週間プールへ切り出し、さらにその中から今日やる分だけを今日のToDoに選びます。長期計画から直接今日の分を決めるのではなく、週間プールを挟むことで「今週の目標」と「今日の分」を分けて考えられます。日ごとの予定を先に全部決めるのではなく、その日の調子に合わせて選べるのがこのアプリの考え方です。",
     target: "#events-long-term",
     action: null,
     actionLabel: "",
@@ -27,20 +27,28 @@ export const TUTORIAL_STEPS = [
     actionLabel: "長期計画を追加する",
   },
   {
+    id: "pool",
+    title: "週間プールを作成する",
+    body: "長期計画の全体量から、「今週進める量」を週間プールへ切り出します。長期計画カードのプール作成ボタンから、今週の目標量を決めてください。週間プールを作ることで、長期計画が「今週の分」として具体化されます。週が変わったら、新しい週間プールを作り直します。",
+    target: "#events-long-term",
+    action: "pool",
+    actionLabel: "週間プールを作成する",
+  },
+  {
     id: "pool-task",
     title: "週間プールから今日のToDoへ",
-    body: "長期計画から「今週進める量」を週間プールへ切り出します。そのプールから今日取り組むものを選び、今日やる最低量を設定して今日のToDoへ追加します。最低量は「ここまでやれば今日はOK」という下限です。",
+    body: "作成した週間プールから、今日取り組むものを選びます。今日やる最低量を設定して今日のToDoへ追加してください。最低量は「ここまでやれば今日はOK」という下限です。今日の分は、その日の調子に合わせて毎日選び直せます。",
     target: "#weekly-pools",
     action: "pool-task",
     actionLabel: "今日のToDoへ追加する",
   },
   {
     id: "record",
-    title: "実績を記録する",
-    body: "勉強したら今日のToDoの「実績を記録」から、できた量と勉強時間を記録します。最低量に到達したときは、完了扱いにするかどうかを選べます。最低量を超えて続けても構いませんし、記録は後から修正もできます。進捗は週間プールと長期計画へ自動で連動します。",
-    target: "#today-tasks",
+    title: "「記録」から勉強を記録する",
+    body: "勉強の記録は、メニューの「記録」からするのが基本です。「記録」を開いて今日取り組むタスクを選び、「記録開始」で勉強時間を計測します。計測中はツアーを隠すので、そのまま勉強に集中してください。終わったら「終了」を押して、できた量と計測時間を保存すると、ツアーは次の小テスト・提出物の説明から再開します。今は勉強しない場合は「今は勉強しない」を押してください。最低量に到達したときは、完了扱いにするかどうかを選べます。進捗は週間プールと長期計画へ自動で連動します。なお、今日のToDoカードの「実績を記録」から後付けで記録することもできます。",
+    target: ".bottom-nav",
     action: "record",
-    actionLabel: "実績を記録してみる",
+    actionLabel: "「記録」を開く",
   },
   {
     id: "quiz",
@@ -59,6 +67,82 @@ export const TUTORIAL_STEPS = [
     actionLabel: "",
   },
 ];
+
+// 記録ステップの段階ごとの案内文。ホームでは「記録」ボタン、
+// 記録ビューではタスク選択→計測開始まで誘導する。計測開始後は
+// 勉強の邪魔にならないよう、吹き出しもハイライトも出さずに待機する。
+export const TUTORIAL_RECORD_PHASES = {
+  menu: {
+    body: null, // ステップ本文（TUTORIAL_STEPS の record.body）をそのまま使う。
+    actionLabel: "「記録」を開く",
+    waiting: false,
+  },
+  select: {
+    body: "今日取り組むタスクを選んでください。光っているタスクがおすすめです。選ぶと記録画面に移ります。今は勉強しない場合は「今は勉強しない」を押すと、小テスト・提出物の説明からツアーを再開します。",
+    actionLabel: "",
+    waiting: false,
+  },
+  session: {
+    body: "「記録開始」を押すと勉強時間の計測が始まり、ツアーは一旦隠れます。勉強が終わったら「終了」を押して、できた量と計測時間を保存してください。保存すると小テスト・提出物の説明からツアーを再開します。今は勉強しない場合は「今は勉強しない」を押してください。",
+    actionLabel: "",
+    waiting: false,
+  },
+  measuring: {
+    body: null,
+    actionLabel: "",
+    waiting: true,
+  },
+  paused: {
+    body: null,
+    actionLabel: "",
+    waiting: true,
+  },
+};
+
+// 記録ステップの現在段階を、表示状態から判定する。
+// 計測中は記録ビューを離れていても待機状態を保つ。
+export function tutorialRecordPhase({
+  inRecordingView = false,
+  showingTaskSelect = false,
+  timerStarted = false,
+  timerHasStarted = false,
+} = {}) {
+  if (timerStarted) return "measuring";
+  if (!inRecordingView) return "menu";
+  if (showingTaskSelect) return "select";
+  if (timerHasStarted) return "paused";
+  return "session";
+}
+
+// 計測中・一時停止中はツアーを非表示にして待機する。
+export function isTutorialRecordWaitingPhase(phase) {
+  return Boolean(TUTORIAL_RECORD_PHASES[phase]?.waiting);
+}
+
+// 記録ステップでハイライトする対象の種別。待機中は対象なし（null）。
+export function tutorialRecordHighlightKind(phase) {
+  switch (phase) {
+    case "menu":
+      return "menu";
+    case "select":
+      return "task";
+    case "session":
+      return "start";
+    default:
+      return null;
+  }
+}
+
+// 記録ステップの結果に応じて、ツアーを再開するステップ位置を返す。
+// 保存できた場合と「今は勉強しない」でスキップした場合は
+// 小テスト・提出物ステップから再開し、破棄・未保存の場合は
+// 記録ステップに留まって再試行やスキップを選べるようにする。
+export function tutorialStepIndexAfterRecord(steps, currentIndex, outcome) {
+  if (outcome !== "completed" && outcome !== "skipped") return currentIndex;
+  const quizIndex = (Array.isArray(steps) ? steps : [])
+    .findIndex((step) => step?.id === "quiz");
+  return quizIndex >= 0 ? quizIndex : currentIndex + 1;
+}
 
 export const TUTORIAL_COLOR_LEGEND = [
   {
@@ -84,6 +168,14 @@ export const TUTORIAL_COLOR_LEGEND = [
 ];
 
 export const TUTORIAL_FAQS = [
+  {
+    question: "勉強の記録はどうすればいいですか？",
+    answer: "メニューの「記録」からするのが基本です。「記録」を開いて今日取り組むタスクを選び、「記録開始」で勉強時間を計測し、終わったら「終了」を押してできた量と計測時間を保存します。ツアー中は計測が始まると案内が隠れ、保存後に次の説明から再開します。今は勉強しない場合は、記録ステップで「今は勉強しない」を押してください。今日のToDoカードの「実績を記録」から、後付けで量と時間を記録することもできます。",
+  },
+  {
+    question: "長期計画と週間プールは何が違いますか？",
+    answer: "長期計画は、イベントまでに進める教材全体の計画です。週間プールは、その全体量から「今週進める量」を切り出したものです。長期計画カードのプール作成ボタンから週間プールを作り、そのプールから今日のToDoを選びます。週が変わったら新しい週間プールを作り直してください。",
+  },
   {
     question: "提出物が完了しても今日のToDoから消えないのはなぜですか？",
     answer: "完了は「課題が終わった」こと、提出済みは「実際に提出した」ことを表すため、別々に管理しています。期限切れ未提出の提出物は、完了済みでも薄青で今日のToDoと予定一覧に残ります。提出したら「提出済みにする」を押してください。過去セクションへ移ります。",
@@ -124,6 +216,11 @@ export function tutorialSnapshot(state) {
     pools: state?.pools?.length || 0,
     tasks: tasks.length,
     recordedAmount: tasks.reduce((total, task) => total + Number(task.actual || 0), 0),
+    // 「記録」ビュー経由では実施量0でも計測時間だけ保存されることがあるため、
+    // 保存済みの勉強時間も進展判定に使う（計測中・タスク選択だけでは増えない）。
+    recordedSeconds: tasks.reduce((total, task) => total
+      + (Array.isArray(task.studyLogs) ? task.studyLogs : [])
+        .reduce((sum, log) => sum + Number(log?.seconds || 0), 0), 0),
     completedTasks: tasks.filter((task) => task.completed).length,
   };
 }
@@ -142,6 +239,7 @@ export function tutorialActionCompleted(action, before, after) {
       return after.tasks > before.tasks;
     case "record":
       return after.recordedAmount > before.recordedAmount
+        || Number(after.recordedSeconds || 0) > Number(before.recordedSeconds || 0)
         || after.completedTasks > before.completedTasks;
     case "quiz":
       return after.quizzes > before.quizzes;
@@ -210,6 +308,11 @@ export function chooseTutorialActionTargets(action, createdIds, state, today) {
   switch (action) {
     case "goal":
       return withKind("event", prioritized("events", state.events));
+    case "pool":
+      // 週間プールを作成できるのは、アクティブなプールが無い長期計画だけ。
+      return withKind("goal", prioritized("goals", state.goals, (goal) => !pools.some(
+        (pool) => pool.goalId === goal.id && pool.status === "active",
+      )));
     case "pool-task": {
       const eligiblePools = prioritized("pools", pools, (pool) => pool.status === "active"
         && !tasks.some((task) => task.date === today

@@ -10,15 +10,20 @@ import {
 import {
   TUTORIAL_COLOR_LEGEND,
   TUTORIAL_FAQS,
+  TUTORIAL_RECORD_PHASES,
   TUTORIAL_STEPS,
   chooseTutorialActionTargets,
   chooseTutorialCreatedTarget,
   chooseTutorialHighlightTarget,
+  isTutorialRecordWaitingPhase,
   shouldOfferTutorial,
   tutorialActionCompleted,
   tutorialCreatedIds,
   tutorialEntityIds,
+  tutorialRecordHighlightKind,
+  tutorialRecordPhase,
   tutorialSnapshot,
+  tutorialStepIndexAfterRecord,
 } from "../modules/tutorial.js";
 
 test("offers the tutorial only to new users without data", () => {
@@ -96,7 +101,7 @@ test("backup restore accepts the tutorial flag and rejects invalid values", () =
 test("tutorial steps cover philosophy, registration, recording, colors and past", () => {
   assert.deepEqual(
     TUTORIAL_STEPS.map((step) => step.id),
-    ["philosophy", "event", "goal", "pool-task", "record", "quiz", "past"],
+    ["philosophy", "event", "goal", "pool", "pool-task", "record", "quiz", "past"],
   );
   TUTORIAL_STEPS.forEach((step) => {
     assert.ok(step.title.length > 0);
@@ -137,7 +142,7 @@ test("help and tour UI are wired into the menu and entry points", () => {
   assert.ok((appSource.match(/maybeOfferTutorial\(\);/g) || []).length >= 4);
   assert.match(cssSource, /\.tutorial-card \{[^}]*position: fixed;/);
   assert.match(cssSource, /\.tutorial-highlight \{[^}]*pointer-events: none;/);
-  assert.match(swSource, /study-agile-v57/);
+  assert.match(swSource, /study-agile-v58/);
   assert.match(swSource, /modules\/tutorial\.js/);
 });
 
@@ -323,4 +328,134 @@ test("tutorial action targets are empty when there is nothing to guide to", () =
   assert.deepEqual(chooseTutorialActionTargets("record", null, emptyState(), today), []);
   assert.deepEqual(chooseTutorialActionTargets("event", null, emptyState(), today), []);
   assert.deepEqual(chooseTutorialActionTargets("goal", null, null, today), []);
+});
+
+test("record step guides through the record menu by default", () => {
+  const step = TUTORIAL_STEPS.find((item) => item.id === "record");
+  assert.match(step.title, /「記録」/);
+  assert.match(step.body, /メニューの「記録」からするのが基本/);
+  assert.match(step.body, /記録開始/);
+  assert.match(step.body, /計測中はツアーを隠す/);
+  assert.match(step.body, /今は勉強しない/);
+  // 今日のToDoカードからの後付け記録は補助として触れる。
+  assert.match(step.body, /後付けで記録することもできます/);
+  assert.equal(step.actionLabel, "「記録」を開く");
+  assert.ok(TUTORIAL_FAQS.some((faq) => faq.question.includes("勉強の記録")
+    && faq.answer.includes("メニューの「記録」からするのが基本")
+    && faq.answer.includes("今は勉強しない")));
+  for (const phase of ["select", "session"]) {
+    assert.ok(TUTORIAL_RECORD_PHASES[phase].body.length > 10, phase);
+    assert.equal(TUTORIAL_RECORD_PHASES[phase].waiting, false, phase);
+  }
+  // 計測中・一時停止中は案内文もハイライトも出さずに待機する。
+  for (const phase of ["measuring", "paused"]) {
+    assert.equal(TUTORIAL_RECORD_PHASES[phase].body, null, phase);
+    assert.equal(TUTORIAL_RECORD_PHASES[phase].waiting, true, phase);
+    assert.equal(isTutorialRecordWaitingPhase(phase), true, phase);
+    assert.equal(tutorialRecordHighlightKind(phase), null, phase);
+  }
+  assert.equal(isTutorialRecordWaitingPhase("session"), false);
+  assert.equal(tutorialRecordHighlightKind("menu"), "menu");
+  assert.equal(tutorialRecordHighlightKind("select"), "task");
+  assert.equal(tutorialRecordHighlightKind("session"), "start");
+});
+
+test("record phase follows the recording view state", () => {
+  assert.equal(tutorialRecordPhase(), "menu");
+  assert.equal(tutorialRecordPhase({ inRecordingView: false, showingTaskSelect: true }), "menu");
+  assert.equal(tutorialRecordPhase({ inRecordingView: true, showingTaskSelect: true }), "select");
+  assert.equal(tutorialRecordPhase({ inRecordingView: true }), "session");
+  assert.equal(
+    tutorialRecordPhase({ inRecordingView: true, timerStarted: true, timerHasStarted: true }),
+    "measuring",
+  );
+  assert.equal(
+    tutorialRecordPhase({ inRecordingView: true, timerHasStarted: true }),
+    "paused",
+  );
+  // 計測中に記録ビューを離れても待機状態を保つ。
+  assert.equal(
+    tutorialRecordPhase({ inRecordingView: false, timerStarted: true, timerHasStarted: true }),
+    "measuring",
+  );
+});
+
+test("record step resumes at quiz after save or skip, stays on discard", () => {
+  const recordIndex = TUTORIAL_STEPS.findIndex((step) => step.id === "record");
+  const quizIndex = TUTORIAL_STEPS.findIndex((step) => step.id === "quiz");
+  assert.equal(
+    tutorialStepIndexAfterRecord(TUTORIAL_STEPS, recordIndex, "completed"),
+    quizIndex,
+  );
+  assert.equal(
+    tutorialStepIndexAfterRecord(TUTORIAL_STEPS, recordIndex, "skipped"),
+    quizIndex,
+  );
+  assert.equal(
+    tutorialStepIndexAfterRecord(TUTORIAL_STEPS, recordIndex, "discarded"),
+    recordIndex,
+  );
+});
+
+test("record completion detects saved time even without amount", () => {
+  const before = tutorialSnapshot({
+    ...emptyState(),
+    tasks: [{ id: "t", actual: 0, completed: false, studyLogs: [] }],
+  });
+  // タスク選択や計測中（未保存）では進展しない。
+  const selecting = tutorialSnapshot({
+    ...emptyState(),
+    tasks: [{ id: "t", actual: 0, completed: false, studyLogs: [] }],
+    studyTimer: { taskId: "t", elapsedSeconds: 30, startedAt: 1, hasStarted: true },
+  });
+  assert.equal(tutorialActionCompleted("record", before, selecting), false);
+  // 「記録」ビュー経由で計測時間だけ保存された場合も進展として検知する。
+  const savedTime = tutorialSnapshot({
+    ...emptyState(),
+    tasks: [{
+      id: "t", actual: 0, completed: false,
+      studyLogs: [{ date: "2026-12-16", seconds: 60, amount: 0 }],
+    }],
+  });
+  assert.equal(tutorialActionCompleted("record", before, savedTime), true);
+});
+
+test("pool step is separate from choosing today's task", () => {
+  const poolStep = TUTORIAL_STEPS.find((item) => item.id === "pool");
+  const poolTaskStep = TUTORIAL_STEPS.find((item) => item.id === "pool-task");
+  assert.equal(poolStep.action, "pool");
+  assert.match(poolStep.body, /今週進める量.*週間プールへ切り出/);
+  assert.match(poolTaskStep.body, /作成した週間プールから/);
+  const philosophy = TUTORIAL_STEPS.find((item) => item.id === "philosophy");
+  assert.match(philosophy.body, /週間プールを挟む/);
+  assert.ok(TUTORIAL_FAQS.some((faq) => faq.question.includes("長期計画と週間プール")));
+
+  const today = "2026-12-16";
+  const before = {
+    ...emptyState(),
+    goals: [{ id: "old-goal" }, { id: "goal-with-pool" }],
+    pools: [{ id: "existing-pool", goalId: "goal-with-pool", status: "active" }],
+  };
+  const baseline = tutorialEntityIds(before);
+  const after = { ...before, goals: [...before.goals, { id: "new-goal" }] };
+  const created = tutorialCreatedIds(baseline, after);
+  // ツアー中に作った長期計画のプール作成ボタンを優先する。
+  assert.deepEqual(
+    chooseTutorialActionTargets("pool", created, after, today)[0],
+    { kind: "goal", id: "new-goal", source: "created" },
+  );
+  // 作っていなければ、プール未作成の最も新しい既存長期計画へ案内する。
+  const noneCreated = tutorialCreatedIds(tutorialEntityIds(before), before);
+  assert.deepEqual(
+    chooseTutorialActionTargets("pool", noneCreated, before, today)[0],
+    { kind: "goal", id: "old-goal", source: "existing" },
+  );
+  // プール作成の完了判定。
+  assert.equal(
+    tutorialActionCompleted("pool", tutorialSnapshot(before), tutorialSnapshot({
+      ...before,
+      pools: [...before.pools, { id: "new-pool", goalId: "new-goal", status: "active" }],
+    })),
+    true,
+  );
 });

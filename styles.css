@@ -823,3 +823,4 @@ dialog[open], dialog[open] * { overscroll-behavior: contain; }
 }
 
 .tutorial-highlight-button { border-radius: 10px; }
+.tutorial-highlight-fixed { position: fixed; }
