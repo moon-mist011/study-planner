@@ -1,6 +1,6 @@
-import { firebaseConfig } from "./firebase-config.js?v=71";
-import { initializeAnalytics } from "./modules/analytics.js?v=71";
-import { deleteFirestoreAccountData } from "./modules/account-data.js?v=71";
+import { firebaseConfig } from "./firebase-config.js?v=72";
+import { initializeAnalytics } from "./modules/analytics.js?v=72";
+import { deleteFirestoreAccountData } from "./modules/account-data.js?v=72";
 import {
   addMonths,
   dateKey,
@@ -10,7 +10,7 @@ import {
   getWeekStart,
   getWeekday,
   shiftDate,
-} from "./modules/date-utils.js?v=71";
+} from "./modules/date-utils.js?v=72";
 import {
   emptyState,
   MAX_PERIOD_COUNT,
@@ -39,15 +39,15 @@ import {
   shouldShowTaskInPast,
   shouldShowTaskInToday,
   getLapProgress,
-} from "./modules/state-model.js?v=71";
+} from "./modules/state-model.js?v=72";
 import {
   commitStudyRecordChanges,
   getStudyRecordDocuments,
   hydrateStudyRecords,
   syncStudyRecordDocuments,
   stripStudyRecords,
-} from "./modules/study-records.js?v=71";
-import { getDurationSeconds } from "./modules/study-time.js?v=71";
+} from "./modules/study-records.js?v=72";
+import { getDurationSeconds } from "./modules/study-time.js?v=72";
 import {
   addTaskActual,
   addTaskStudyTime,
@@ -65,7 +65,7 @@ import {
   reconcileMinimumCompletions,
   syncTaskProgress,
   uncompleteIfBelowMinimum,
-} from "./modules/record-logic.js?v=71";
+} from "./modules/record-logic.js?v=72";
 import {
   TUTORIAL_COLOR_LEGEND,
   TUTORIAL_FAQS,
@@ -89,10 +89,10 @@ import {
   tutorialNoTargetNote,
   tutorialSnapshot,
   tutorialStepIndexAfterRecord,
-} from "./modules/tutorial.js?v=71";
-import { hasAdminRole } from "./modules/admin-access.js?v=71";
-import { APP_VERSION, decideVersionAction } from "./modules/app-version.js?v=71";
-import { buildGoogleCalendarUrl } from "./modules/google-calendar.js?v=71";
+} from "./modules/tutorial.js?v=72";
+import { hasAdminRole } from "./modules/admin-access.js?v=72";
+import { APP_VERSION, decideVersionAction } from "./modules/app-version.js?v=72";
+import { buildEventGoogleCalendarUrl, buildGoogleCalendarUrl } from "./modules/google-calendar.js?v=72";
 import {
   compareGoalsByDeadlineAndSubject,
   compareTasksByDeadlineAndSubject,
@@ -105,7 +105,7 @@ import {
   getEventTypeLabel,
   getSubjectOrder,
   studyHeatLevel,
-} from "./modules/format.js?v=71";
+} from "./modules/format.js?v=72";
 import {
   createSchedulePool,
   findSchedulePool,
@@ -115,7 +115,7 @@ import {
   hasScheduleTaskToday,
   isScheduleComplete,
   moveDueSchedulesToPools,
-} from "./modules/schedule-logic.js?v=71";
+} from "./modules/schedule-logic.js?v=72";
 import {
   canReturnTaskToPool,
   classifyPastTasks,
@@ -126,7 +126,7 @@ import {
   selectPastPools,
   selectPastQuizSchedules,
   selectPastSubmittedSchedules,
-} from "./modules/placement.js?v=71";
+} from "./modules/placement.js?v=72";
 import {
   applyReturnPoolToSource,
   applyReturnTaskToPool,
@@ -136,7 +136,7 @@ import {
   getPoolRemaining,
   resolveReturnTaskPool,
   selectCarryOverdueTasks,
-} from "./modules/pool-operations.js?v=71";
+} from "./modules/pool-operations.js?v=72";
 import {
   buildAdminNotificationCardHtml,
   buildAnnouncementCardHtml,
@@ -149,12 +149,12 @@ import {
   getReadAdminNotificationIds,
   sortAdminNotifications,
   sortAnnouncements,
-} from "./modules/admin-content.js?v=71";
+} from "./modules/admin-content.js?v=72";
 import {
   getAccountLoadErrorMessage,
   getGoogleSignInErrorMessage,
   isFirebaseConfigured,
-} from "./modules/auth-messages.js?v=71";
+} from "./modules/auth-messages.js?v=72";
 
 const LEGACY_STORAGE_KEY = "study-agile-state-v1";
 const STORAGE_KEY_PREFIX = "study-agile-state-v1:";
@@ -1983,18 +1983,20 @@ function renderEventCard(event, isInFutureList = false, subjectSection = "events
     ? `${formatDate(event.start)} — ${formatDate(event.end)}`
     : "日程未設定";
   const isPastEvent = event.end && event.end < today;
-  const topPinButton = `<button class="button button-quiet button-small event-always-show" type="button" data-toggle-event-top-pin="${escapeHtml(event.id)}" aria-pressed="${Boolean(event.pinnedAt)}" aria-label="${event.pinnedAt ? "上部固定を解除" : "上部に固定"}" title="${event.pinnedAt ? "上部固定を解除" : "上部に固定"}">${event.pinnedAt ? "上部固定中" : "上部に固定"}</button>`;
+  const topPinButton = `<button class="button button-quiet button-small event-always-show" type="button" data-toggle-event-top-pin="${escapeHtml(event.id)}" aria-pressed="${Boolean(event.pinnedAt)}" aria-label="${event.pinnedAt ? "上部固定を解除" : "上部に固定"}" title="${event.pinnedAt ? "上部固定を解除" : "上部に固定"}"><span class="label-full">${event.pinnedAt ? "上部固定中" : "上部に固定"}</span><span class="label-short">${event.pinnedAt ? "固定中" : "固定"}</span></button>`;
   const visibilityActions = isPastEvent ? "" : event.alwaysShow
-    ? `${topPinButton}<button class="text-button event-unshow" type="button" data-toggle-event-always-show="${escapeHtml(event.id)}">常に表示を解除</button>`
+    ? `${topPinButton}<button class="text-button event-unshow" type="button" data-toggle-event-always-show="${escapeHtml(event.id)}" aria-label="常に表示を解除" title="常に表示を解除"><span class="label-full">常に表示を解除</span><span class="label-short">解除</span></button>`
     : isInFutureList
       ? `<button class="button button-quiet button-small event-always-show" type="button" data-toggle-event-always-show="${escapeHtml(event.id)}" aria-label="イベントと長期計画を常に表示" title="イベントと長期計画を常に表示">常に表示</button>`
       : topPinButton;
+  // 過去イベントには出さない（過去の小テスト・提出物と同じ扱い）。
+  const calendarLink = isPastEvent ? "" : eventGoogleCalendarLink(event);
   return `<article class="event-card">
     <div class="event-heading">
       <div class="card-top"><div><button class="card-title detail-title" type="button" data-event-details="${escapeHtml(event.id)}" aria-label="${escapeHtml(event.title)}の詳細を表示">${escapeHtml(event.title)}</button><p class="card-subtitle">${eventDates}</p></div>
         <span class="badge">${typeLabel}</span>
       </div>
-      <div class="event-actions">${visibilityActions}<button class="text-button icon-action" type="button" data-edit-event="${escapeHtml(event.id)}" aria-label="イベントを編集" title="編集">${ICONS.edit}</button><button class="text-button icon-action delete-button" type="button" data-delete-event="${escapeHtml(event.id)}" aria-label="イベントを削除" title="削除">${ICONS.trash}</button><button class="button button-secondary button-small" type="button" data-add-goal="${escapeHtml(event.id)}">＋ 長期計画を追加</button></div>
+      <div class="event-actions">${visibilityActions}${calendarLink}<button class="text-button icon-action" type="button" data-edit-event="${escapeHtml(event.id)}" aria-label="イベントを編集" title="編集">${ICONS.edit}</button><button class="text-button icon-action delete-button" type="button" data-delete-event="${escapeHtml(event.id)}" aria-label="イベントを削除" title="削除">${ICONS.trash}</button><button class="button button-secondary button-small" type="button" data-add-goal="${escapeHtml(event.id)}" aria-label="長期計画を追加" title="長期計画を追加"><span class="label-full">＋ 長期計画を追加</span><span class="label-short">＋計画を追加</span></button></div>
     </div>
     <div class="event-goals">${eventGoals.length
       ? eventGoals.map((goal) => renderGoalCard(goal)).join("")
@@ -2016,7 +2018,11 @@ function renderGoalCard(goal) {
   const submissionDate = goal.submissionDate && !datesMatch ? `提出 ${formatDate(goal.submissionDate)}` : "";
   const poolButton = state.pools.some((pool) => pool.goalId === goal.id && pool.status === "active")
     ? ""
-    : `<button class="text-button" type="button" data-add-pool="${escapeHtml(goal.id)}">＋ 週間プールに追加</button>`;
+    : `<button class="text-button" type="button" data-add-pool="${escapeHtml(goal.id)}" aria-label="週間プールに追加" title="週間プールに追加"><span class="label-full">＋ 週間プールに追加</span><span class="label-short">＋プールに追加</span></button>`;
+  // 提出日が設定された長期計画は、提出物としてGoogleカレンダーへ追加できる。
+  const calendarLink = goal.submissionDate
+    ? googleCalendarLink(goalSubmissionForCalendar(goal))
+    : "";
   const overdueStage = getGoalOverdueStage(goal, state.tasks, state.pools, today);
       return `<article class="goal-card${overdueStage === "submission" ? " submission-overdue" : overdueStage === "deadline" ? " submission-deadline-overdue" : ""}">
     <div class="goal-card-summary">
@@ -2031,18 +2037,41 @@ function renderGoalCard(goal) {
       <div class="progress-meta"><span>${completed} / ${total} ${escapeHtml(goal.unit)}</span><span>${percent}%</span></div>
     </div>
     <div class="goal-card-footer">
-      <div class="goal-actions"><button class="text-button icon-action" type="button" data-edit-goal="${escapeHtml(goal.id)}" aria-label="長期計画を編集" title="編集">${ICONS.edit}</button><button class="text-button icon-action delete-button" type="button" data-delete-goal="${escapeHtml(goal.id)}" aria-label="長期計画を削除" title="削除">${ICONS.trash}</button>${poolButton}</div>
+      <div class="goal-actions"><button class="text-button icon-action" type="button" data-edit-goal="${escapeHtml(goal.id)}" aria-label="長期計画を編集" title="編集">${ICONS.edit}</button><button class="text-button icon-action delete-button" type="button" data-delete-goal="${escapeHtml(goal.id)}" aria-label="長期計画を削除" title="削除">${ICONS.trash}</button>${calendarLink}${poolButton}</div>
     </div>
   </article>`;
 }
 
 // Googleカレンダーへの登録は任意。押すと入力済みの予定作成画面が開くだけで、
 // 保存するかどうかは開いた先でユーザーが決める。
-function googleCalendarLink(schedule, { className = "text-button" } = {}) {
-  const url = buildGoogleCalendarUrl(schedule);
+function googleCalendarLinkHtml(url, title, className) {
   if (!url) return "";
-  const label = `${schedule.title || "予定"}をGoogleカレンダーに追加`;
+  const label = `${title || "予定"}をGoogleカレンダーに追加`;
   return `<a class="${className}" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHtml(label)}" title="Googleカレンダーの予定作成画面を開きます。登録するかどうかは自由です"><span class="label-full">Googleカレンダーに追加</span><span class="label-short">カレンダーに追加</span></a>`;
+}
+
+function googleCalendarLink(schedule, { className = "text-button" } = {}) {
+  return googleCalendarLinkHtml(buildGoogleCalendarUrl(schedule), schedule.title, className);
+}
+
+function eventGoogleCalendarLink(event, { className = "text-button" } = {}) {
+  const url = buildEventGoogleCalendarUrl({ ...event, typeLabel: getEventTypeLabel(event.type) });
+  return googleCalendarLinkHtml(url, event.title, className);
+}
+
+// 提出日がある長期計画を、提出物としてカレンダーへ渡す形にする。
+function goalSubmissionForCalendar(goal) {
+  const event = state.events.find((item) => item.id === goal.eventId);
+  return {
+    kind: "submission",
+    title: goal.title,
+    subject: goal.subject,
+    date: goal.submissionDate,
+    deadline: goal.deadline || "",
+    scope: goal.scope || "",
+    memo: goal.memo || "",
+    eventTitle: event?.title || "",
+  };
 }
 
 function scheduleForCalendar(quiz) {
@@ -3789,13 +3818,35 @@ eventForm.addEventListener("submit", (event) => {
     alwaysShow: Boolean(existingEvent?.alwaysShow),
     pinnedAt: existingEvent?.pinnedAt || 0,
   };
+  // 「保存してカレンダーに追加」の場合だけ、検証を通った後に空タブを開いておく。
+  // 保存が終わってから開くとポップアップブロックに掛かりやすいためで、
+  // 検証エラー時はここに来ないのでタブは開かない。
+  const wantsCalendar = Boolean(event.submitter?.hasAttribute("data-event-save-calendar"));
+  const calendarUrl = wantsCalendar
+    ? buildEventGoogleCalendarUrl({ ...updatedEvent, typeLabel: getEventTypeLabel(updatedEvent.type) })
+    : null;
+  let calendarTab = null;
+  if (calendarUrl) {
+    calendarTab = window.open("", "_blank");
+    if (calendarTab) calendarTab.opener = null;
+  }
   if (form.dataset.editId) {
     const index = state.events.findIndex((item) => item.id === form.dataset.editId);
     state.events[index] = updatedEvent;
   } else {
     state.events.push(updatedEvent);
   }
-  saveStateAndClose(elements.eventDialog, form);
+  const saved = saveStateAndClose(elements.eventDialog, form);
+  if (!calendarUrl) return;
+  if (!saved) {
+    calendarTab?.close();
+    return;
+  }
+  if (calendarTab) {
+    calendarTab.location.href = calendarUrl;
+  } else {
+    showToast("保存しました。Googleカレンダーの画面を開けなかったため、イベントカードの「Googleカレンダーに追加」から追加してください。");
+  }
 });
 
 goalForm.addEventListener("submit", (event) => {
@@ -4235,7 +4286,7 @@ function openEventDetails(event) {
     { label: "期間", value: formatDetailDateRange(event.start, event.end) },
     { label: "長期計画", value: goals.map((goal) => goal.title).filter(Boolean).join("\n") },
     { label: "メモ", value: event.memo || "" },
-  ]);
+  ], eventGoogleCalendarLink(event, { className: "button button-secondary button-small" }));
 }
 
 function openQuizDetails(quiz) {
@@ -4279,16 +4330,7 @@ function openGoalDetails(goal) {
   details.push({ label: "メモ", value: goal.memo || "" });
   // 提出日がある長期計画は提出物としてGoogleカレンダーへ追加できる。
   const calendarLink = goal.submissionDate
-    ? googleCalendarLink({
-      kind: "submission",
-      title: goal.title,
-      subject: goal.subject,
-      date: goal.submissionDate,
-      deadline: goal.deadline || "",
-      scope: goal.scope || "",
-      memo: goal.memo || "",
-      eventTitle: event?.title || "",
-    }, { className: "button button-secondary button-small" })
+    ? googleCalendarLink(goalSubmissionForCalendar(goal), { className: "button button-secondary button-small" })
     : "";
   openRecordDetails("長期計画の詳細", details, calendarLink);
 }

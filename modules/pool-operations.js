@@ -4,8 +4,8 @@
 // 確定仕様: 週間プールの繰り越しはプール期間を今週へ移す方式（state-model.js の
 // carryPoolOver）、closedプールの統合削除（同 mergeClosedPool）は現行挙動のまま。
 
-import { getPoolReturnDestination, hasTaskProgress } from "./placement.js?v=71";
-import { createSchedulePool, findSchedulePool, getScheduledQuizzes } from "./schedule-logic.js?v=71";
+import { getPoolReturnDestination, hasTaskProgress } from "./placement.js?v=72";
+import { createSchedulePool, findSchedulePool, getScheduledQuizzes } from "./schedule-logic.js?v=72";
 
 // 繰り越しダイアログに出す、期限を過ぎた未完了タスクの選択。
 export function selectCarryOverdueTasks(tasks, today, { taskIds = null, includeClosed = false } = {}) {

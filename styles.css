@@ -507,6 +507,12 @@ button.calendar-cell:hover { background: #f6f8fa; }
   .task-actions .text-button, .pool-actions .text-button, .goal-actions .text-button { padding-right: 3px; padding-left: 3px; font-size: 9px; }
   .task-actions .icon-action, .pool-actions .icon-action, .goal-actions .icon-action { width: 27px; }
   .task-actions .task-complete { padding-right: 6px; padding-left: 6px; white-space: nowrap; }
+  /* イベントカードのボタン行も折り返さず1行に収める。短縮ラベルに切り替え、
+     左右余白・間隔・アイコン幅だけ詰める（高さ・カードサイズは現状維持） */
+  .event-actions { flex-wrap: nowrap; gap: 2px; }
+  .event-actions .text-button { padding-right: 2px; padding-left: 2px; font-size: 9px; }
+  .event-actions .icon-action { width: 27px; }
+  .event-actions .button-small { padding-right: 6px; padding-left: 6px; font-size: 10px; }
 }
 
 /* さらに狭い幅では文字とアイコン幅をもう一段詰めて1行に収める */
@@ -514,6 +520,13 @@ button.calendar-cell:hover { background: #f6f8fa; }
   .quiz-actions { gap: 1px; }
   .quiz-actions .text-button { padding-right: 1px; padding-left: 1px; font-size: 9px; }
   .quiz-actions .icon-action { width: 25px; }
+  .event-actions { gap: 1px; }
+  .event-actions .text-button { padding-right: 1px; padding-left: 1px; }
+  .event-actions .icon-action { width: 24px; }
+  .event-actions .button-small { padding-right: 3px; padding-left: 3px; }
+  .goal-actions { gap: 1px; }
+  .goal-actions .text-button { padding-right: 1px; padding-left: 1px; }
+  .goal-actions .icon-action { width: 24px; }
 }
 
 @media (max-width: 560px) {
