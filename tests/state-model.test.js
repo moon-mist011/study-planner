@@ -26,6 +26,7 @@ import {
   shouldShowTaskInToday,
 } from "../modules/state-model.js";
 import { commitTaskRecord } from "../modules/record-logic.js";
+import { orderPoolsForDisplay } from "../modules/placement.js";
 
 test("merges guest planner data into an account without replacing unrelated cloud items", () => {
   const accountState = {
@@ -498,12 +499,14 @@ test("previous week incomplete pools stay on top and older pools move to the pas
   assert.equal(getPoolDisplayPlacement(older, tasks, today), "past");
   assert.equal(getPoolDisplayPlacement({ id: "no-end" }, tasks, today), "current");
 
-  const appSource = readFileSync(new URL("../app.js", import.meta.url), "utf8");
   const htmlSource = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   const cssSource = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
   // 過去のプール欄は無く、前週未完了プールが週間プールの先頭に青く出る
   assert.doesNotMatch(htmlSource, /past-pool-list|過去のプール/);
-  assert.match(appSource, /\[\.\.\.previousIncompletePools, \.\.\.currentPools\]/);
+  assert.deepEqual(
+    orderPoolsForDisplay([current, prevIncomplete, prevComplete, older], tasks, today).pools.map((pool) => pool.id),
+    ["prev", "cur"],
+  );
   assert.match(cssSource, /\.pool-card\.previous-incomplete \{[^}]*background: #f1f7ff;/);
 });
 
