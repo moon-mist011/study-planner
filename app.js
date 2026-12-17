@@ -1,6 +1,6 @@
-import { firebaseConfig } from "./firebase-config.js?v=65";
-import { initializeAnalytics } from "./modules/analytics.js?v=65";
-import { deleteFirestoreAccountData } from "./modules/account-data.js?v=65";
+import { firebaseConfig } from "./firebase-config.js?v=66";
+import { initializeAnalytics } from "./modules/analytics.js?v=66";
+import { deleteFirestoreAccountData } from "./modules/account-data.js?v=66";
 import {
   addMonths,
   dateKey,
@@ -10,7 +10,7 @@ import {
   getWeekStart,
   getWeekday,
   shiftDate,
-} from "./modules/date-utils.js?v=65";
+} from "./modules/date-utils.js?v=66";
 import {
   emptyState,
   MAX_PERIOD_COUNT,
@@ -39,15 +39,15 @@ import {
   shouldShowTaskInPast,
   shouldShowTaskInToday,
   getLapProgress,
-} from "./modules/state-model.js?v=65";
+} from "./modules/state-model.js?v=66";
 import {
   commitStudyRecordChanges,
   getStudyRecordDocuments,
   hydrateStudyRecords,
   syncStudyRecordDocuments,
   stripStudyRecords,
-} from "./modules/study-records.js?v=65";
-import { getDurationSeconds } from "./modules/study-time.js?v=65";
+} from "./modules/study-records.js?v=66";
+import { getDurationSeconds } from "./modules/study-time.js?v=66";
 import {
   addTaskActual,
   addTaskStudyTime,
@@ -65,7 +65,7 @@ import {
   reconcileMinimumCompletions,
   syncTaskProgress,
   uncompleteIfBelowMinimum,
-} from "./modules/record-logic.js?v=65";
+} from "./modules/record-logic.js?v=66";
 import {
   TUTORIAL_COLOR_LEGEND,
   TUTORIAL_FAQS,
@@ -89,10 +89,10 @@ import {
   tutorialNoTargetNote,
   tutorialSnapshot,
   tutorialStepIndexAfterRecord,
-} from "./modules/tutorial.js?v=65";
-import { hasAdminRole } from "./modules/admin-access.js?v=65";
-import { APP_VERSION, decideVersionAction } from "./modules/app-version.js?v=65";
-import { buildGoogleCalendarUrl } from "./modules/google-calendar.js?v=65";
+} from "./modules/tutorial.js?v=66";
+import { hasAdminRole } from "./modules/admin-access.js?v=66";
+import { APP_VERSION, decideVersionAction } from "./modules/app-version.js?v=66";
+import { buildGoogleCalendarUrl } from "./modules/google-calendar.js?v=66";
 import {
   compareGoalsByDeadlineAndSubject,
   compareTasksByDeadlineAndSubject,
@@ -105,7 +105,7 @@ import {
   getEventTypeLabel,
   getSubjectOrder,
   studyHeatLevel,
-} from "./modules/format.js?v=65";
+} from "./modules/format.js?v=66";
 import {
   createSchedulePool,
   findSchedulePool,
@@ -115,7 +115,18 @@ import {
   hasScheduleTaskToday,
   isScheduleComplete,
   moveDueSchedulesToPools,
-} from "./modules/schedule-logic.js?v=65";
+} from "./modules/schedule-logic.js?v=66";
+import {
+  canReturnTaskToPool,
+  classifyPastTasks,
+  getPoolReturnDestination,
+  hasTaskProgress,
+  isExpiredPoolTask,
+  orderPoolsForDisplay,
+  selectPastPools,
+  selectPastQuizSchedules,
+  selectPastSubmittedSchedules,
+} from "./modules/placement.js?v=66";
 
 const LEGACY_STORAGE_KEY = "study-agile-state-v1";
 const STORAGE_KEY_PREFIX = "study-agile-state-v1:";
@@ -1884,9 +1895,9 @@ function renderTaskCard(task) {
   const unit = pool?.unit || task.unit;
   const title = pool?.title || task.title;
   const subject = pool?.subject || task.subject || "科目未設定";
-  const canReturn = task.status !== "closed" && canReturnTaskToPool(task);
+  const canReturn = task.status !== "closed" && canReturnTaskToPool(task, state);
   const returnButton = canReturn
-    ? `<button class="text-button icon-action" type="button" data-return-task="${escapeHtml(task.id)}" aria-label="週間プールへ戻す" title="${hasTaskProgress(task) ? "実績や勉強記録があるToDoは戻せません" : "週間プールへ戻す"}"${hasTaskProgress(task) ? " disabled" : ""}>${ICONS.back}</button>`
+    ? `<button class="text-button icon-action" type="button" data-return-task="${escapeHtml(task.id)}" aria-label="週間プールへ戻す" title="${hasTaskProgress(task, state.studyTimer) ? "実績や勉強記録があるToDoは戻せません" : "週間プールへ戻す"}"${hasTaskProgress(task, state.studyTimer) ? " disabled" : ""}>${ICONS.back}</button>`
     : "";
   const completed = isTaskCompletedOnDate(task, today);
   const completeLabel = completed ? "記録済み" : "実績を記録";
@@ -1935,7 +1946,7 @@ function renderTaskCard(task) {
   const isPast = !task.dailyTodo && task.date < today;
   const date = isPast ? `${formatDate(task.date, { month: "numeric", day: "numeric", weekday: "short" })} ・ ` : "";
   const carryButtons = isPast && !task.completed && !task.carriedToDate
-    ? isExpiredPoolTask(task)
+    ? isExpiredPoolTask(task, state.pools, today)
       ? `<button class="text-button" type="button" data-carry-weekly-task="${escapeHtml(task.id)}">残りを繰り越す</button><button class="text-button" type="button" data-decline-weekly-task="${escapeHtml(task.id)}">繰り越さない</button>`
       : task.status !== "closed"
         ? `<button class="text-button" type="button" data-carry-overdue-task="${escapeHtml(task.id)}">今日に繰り越す</button>`
@@ -2462,51 +2473,11 @@ function renderCalendarAgendaItems(schedules, includeScope = false) {
   }).join("");
 }
 
-function hasTaskProgress(task) {
-  return task.completed || Number(task.actual || 0) > 0 || Number(task.studySeconds || 0) > 0
-    || (task.studyLogs || []).length > 0
-    || (state.studyTimer?.taskId === task.id
-      && (state.studyTimer.hasStarted || state.studyTimer.startedAt || Number(state.studyTimer.elapsedSeconds || 0) > 0));
-}
-
-function canReturnTaskToPool(task) {
-  if (task.status === "closed") return false;
-  if (task.poolId) {
-    const pool = state.pools.find((item) => item.id === task.poolId);
-    return pool?.status === "active";
-  }
-  const quiz = getScheduledQuizzes(state).find((item) => task.sourceGoalId
-    ? item.sourceGoalId === task.sourceGoalId
-    : item.id === task.quizId);
-  if (!quiz) return false;
-  const pool = findSchedulePool(state, quiz);
-  return !pool || pool.status === "active";
-}
-
-function isExpiredPoolTask(task) {
-  const pool = state.pools.find((item) => item.id === task.poolId);
-  return Boolean(pool?.end && pool.end < today);
-}
-
-function getPoolReturnDestination(pool) {
-  if (pool.sourceQuizId) {
-    return state.quizzes.some((quiz) => quiz.id === pool.sourceQuizId) ? "予定" : "";
-  }
-  return state.goals.some((goal) => goal.id === pool.goalId) ? "長期計画" : "";
-}
-
 function renderPools() {
   // 前週の未完了プールは青くして週間プールの一番上に表示する。
   // 前週の完了プールと前々週以前のプールは過去セクションへ移す。
-  const previousIncompletePools = state.pools
-    .filter((pool) => getPoolDisplayPlacement(pool, state.tasks, today) === "previous-incomplete")
-    .filter((pool) => matchesSubjectFilter("pools", pool.subject))
-    .sort((a, b) => a.start.localeCompare(b.start));
-  const currentPools = state.pools
-    .filter((pool) => getPoolDisplayPlacement(pool, state.tasks, today) === "current")
-    .filter((pool) => matchesSubjectFilter("pools", pool.subject))
-    .sort((a, b) => a.start.localeCompare(b.start));
-  const pools = [...previousIncompletePools, ...currentPools];
+  const pools = orderPoolsForDisplay(state.pools, state.tasks, today).pools
+    .filter((pool) => matchesSubjectFilter("pools", pool.subject));
   elements.poolsEmpty.hidden = pools.length > 0;
   if (!elements.poolsEmpty.hidden) {
     const hasAnyUnfilteredPool = state.pools.some((pool) => getPoolDisplayPlacement(pool, state.tasks, today) !== "past");
@@ -2527,9 +2498,9 @@ function renderPoolCard(pool) {
   const remaining = Math.max(0, pool.target - pool.completed);
   const percent = pool.target ? Math.min(100, Math.round(pool.completed / pool.target * 100)) : 0;
   const active = pool.status === "active";
-  const returnDestination = getPoolReturnDestination(pool);
+  const returnDestination = getPoolReturnDestination(pool, state);
   const poolTasks = state.tasks.filter((task) => task.poolId === pool.id);
-  const hasProgress = Number(pool.completed || 0) > 0 || poolTasks.some(hasTaskProgress);
+  const hasProgress = Number(pool.completed || 0) > 0 || poolTasks.some((task) => hasTaskProgress(task, state.studyTimer));
   const returnButton = active && returnDestination
     ? `<button class="text-button icon-action" type="button" data-return-pool="${escapeHtml(pool.id)}" aria-label="${returnDestination}へ戻す" title="${hasProgress ? "実績や勉強記録がある週間プールは戻せません" : `${returnDestination}へ戻す`}"${hasProgress ? " disabled" : ""}>${ICONS.back}</button>`
     : "";
@@ -3558,14 +3529,14 @@ document.addEventListener("click", (event) => {
   const carryWeeklyTaskButton = event.target.closest("[data-carry-weekly-task]");
   if (carryWeeklyTaskButton) {
     const task = state.tasks.find((item) => item.id === carryWeeklyTaskButton.dataset.carryWeeklyTask);
-    if (!task || task.completed || task.date >= today || !isExpiredPoolTask(task)) return;
+    if (!task || task.completed || task.date >= today || !isExpiredPoolTask(task, state.pools, today)) return;
     openCarryOverdueDialog([task.id], { includeClosed: true });
     return;
   }
   const declineWeeklyTaskButton = event.target.closest("[data-decline-weekly-task]");
   if (declineWeeklyTaskButton) {
     const task = state.tasks.find((item) => item.id === declineWeeklyTaskButton.dataset.declineWeeklyTask);
-    if (!task || task.completed || task.date >= today || !isExpiredPoolTask(task)) return;
+    if (!task || task.completed || task.date >= today || !isExpiredPoolTask(task, state.pools, today)) return;
     task.status = "closed";
     saveState();
     return;
@@ -4464,7 +4435,7 @@ function openRecordDetails(title, details, actionHtml = "") {
 
 function returnTaskToPool(taskId) {
   const task = state.tasks.find((item) => item.id === taskId);
-  if (!task || hasTaskProgress(task)) return;
+  if (!task || hasTaskProgress(task, state.studyTimer)) return;
   const pool = task.poolId ? state.pools.find((item) => item.id === task.poolId) : null;
   const schedule = !pool && (task.quizId || task.sourceGoalId)
     ? getScheduledQuizzes(state).find((item) => task.sourceGoalId
@@ -4492,7 +4463,7 @@ document.querySelector("#return-task-form").addEventListener("submit", (event) =
   const form = event.currentTarget;
   if (!form.reportValidity()) return;
   const task = state.tasks.find((item) => item.id === form.elements.taskId.value);
-  if (!task || hasTaskProgress(task)) {
+  if (!task || hasTaskProgress(task, state.studyTimer)) {
     showError(form, "実績や勉強記録のあるタスクは週間プールへ戻せません。");
     return;
   }
@@ -4534,10 +4505,10 @@ document.querySelector("#return-task-form").addEventListener("submit", (event) =
 
 function returnPoolToSource(poolId) {
   const pool = state.pools.find((item) => item.id === poolId);
-  const returnDestination = pool && getPoolReturnDestination(pool);
+  const returnDestination = pool && getPoolReturnDestination(pool, state);
   if (!pool || pool.status !== "active" || !returnDestination) return;
   const poolTasks = state.tasks.filter((task) => task.poolId === pool.id);
-  if (Number(pool.completed || 0) > 0 || poolTasks.some(hasTaskProgress)) return;
+  if (Number(pool.completed || 0) > 0 || poolTasks.some((task) => hasTaskProgress(task, state.studyTimer))) return;
   void showAppConfirm({
     title: "週間プールを戻す",
     message: `「${pool.title}」を週間プールから${returnDestination}へ戻します。関連する実績のないToDoも削除します。`,
@@ -4963,11 +4934,6 @@ const pastPoolContainer = document.createElement("div");
 pastPoolContainer.className = "past-pool-group";
 pastEventsContainer.after(pastDailyContainer, pastScheduleContainer, pastPoolContainer);
 
-function isScheduleTask(task) {
-  const pool = state.pools.find((item) => item.id === task.poolId);
-  return Boolean(task.quizId || task.sourceGoalId || pool?.sourceQuizId || pool?.sourceGoalId);
-}
-
 function renderPastGroup(key, title, subtitle, content) {
   return `<details class="past-group" data-past-group="${escapeHtml(key)}"${openPastGroups.has(key) ? " open" : ""}>
     <summary><strong>${escapeHtml(title)}</strong><span>${escapeHtml(subtitle)}</span></summary>
@@ -4980,9 +4946,7 @@ function renderPastSection() {
     .filter((task) => shouldShowTaskInPast(task, state, today))
     .filter((task) => matchesSubjectFilter("past", getTaskSubject(task)))
     .sort((a, b) => compareTasksByDeadlineAndSubject(a, b, getTaskSubjectOrder));
-  const dailyTasks = pastTasks.filter((task) => task.dailyTodo);
-  const scheduleTasks = pastTasks.filter((task) => !task.dailyTodo && isScheduleTask(task));
-  const eventTasks = pastTasks.filter((task) => !task.dailyTodo && !isScheduleTask(task));
+  const { dailyTasks, scheduleTasks, eventTasks } = classifyPastTasks(pastTasks, state.pools);
   const filtering = subjectFilters.get("past").size > 0;
 
   const groups = state.events
@@ -5020,25 +4984,20 @@ function renderPastSection() {
 
   // 日付の過ぎた小テストは、タスク化されていないものも予定カードとして過去に表示する。
   // 既にタスクカードが過去に表示されている小テストは二重表示を避けて予定カードを出さない。
-  const pastQuizSchedules = getScheduledQuizzes(state)
-    .filter((quiz) => isPastQuizSchedule(quiz, today))
-    .filter((quiz) => matchesSubjectFilter("past", quiz.subject))
-    .filter((quiz) => !scheduleTasks.some((task) => task.quizId === quiz.id
-      || state.pools.find((pool) => pool.id === task.poolId)?.sourceQuizId === quiz.id))
-    .sort((a, b) => b.date.localeCompare(a.date) || (a.period || 99) - (b.period || 99));
+  const pastQuizSchedules = selectPastQuizSchedules(
+    getScheduledQuizzes(state).filter((quiz) => matchesSubjectFilter("past", quiz.subject)),
+    scheduleTasks,
+    state.pools,
+    today,
+  );
 
   // 提出済み提出物は予定一覧から外れる。タスクカードが既に過去に出ていれば
   // 二重表示を避け、期限前提出などでタスクが過去に出ない場合だけ予定カードで拾う。
-  const pastSubmittedSchedules = getScheduledQuizzes(state)
-    .filter((quiz) => isSubmittedSchedule(quiz, state.tasks, state.pools))
-    .filter((quiz) => matchesSubjectFilter("past", quiz.subject))
-    .filter((quiz) => !scheduleTasks.some((task) => {
-      const pool = state.pools.find((item) => item.id === task.poolId);
-      return quiz.sourceGoalId
-        ? task.sourceGoalId === quiz.sourceGoalId || pool?.sourceGoalId === quiz.sourceGoalId
-        : task.quizId === quiz.id || pool?.sourceQuizId === quiz.id;
-    }))
-    .sort((a, b) => b.date.localeCompare(a.date));
+  const pastSubmittedSchedules = selectPastSubmittedSchedules(
+    getScheduledQuizzes(state).filter((quiz) => matchesSubjectFilter("past", quiz.subject)),
+    scheduleTasks,
+    state,
+  );
 
     pastScheduleContainer.innerHTML = `<details data-past-group="schedules"${openPastGroups.has("schedules") ? " open" : ""}>
     <summary class="past-schedule-summary">
@@ -5050,10 +5009,8 @@ function renderPastSection() {
   </details>`;
 
   // 前週の完了プールと前々週以前のプールは、過去セクションのプール欄に表示する。
-  const pastPools = state.pools
-    .filter((pool) => getPoolDisplayPlacement(pool, state.tasks, today) === "past")
-    .filter((pool) => matchesSubjectFilter("past", pool.subject))
-    .sort((a, b) => (b.end || "").localeCompare(a.end || "") || (b.start || "").localeCompare(a.start || ""));
+  const pastPools = selectPastPools(state.pools, state.tasks, today)
+    .filter((pool) => matchesSubjectFilter("past", pool.subject));
 
   pastPoolContainer.innerHTML = `<details data-past-group="pools"${openPastGroups.has("pools") ? " open" : ""}>
     <summary class="past-schedule-summary">
