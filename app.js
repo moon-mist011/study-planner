@@ -1,6 +1,6 @@
-import { firebaseConfig } from "./firebase-config.js?v=68";
-import { initializeAnalytics } from "./modules/analytics.js?v=68";
-import { deleteFirestoreAccountData } from "./modules/account-data.js?v=68";
+import { firebaseConfig } from "./firebase-config.js?v=69";
+import { initializeAnalytics } from "./modules/analytics.js?v=69";
+import { deleteFirestoreAccountData } from "./modules/account-data.js?v=69";
 import {
   addMonths,
   dateKey,
@@ -10,7 +10,7 @@ import {
   getWeekStart,
   getWeekday,
   shiftDate,
-} from "./modules/date-utils.js?v=68";
+} from "./modules/date-utils.js?v=69";
 import {
   emptyState,
   MAX_PERIOD_COUNT,
@@ -39,15 +39,15 @@ import {
   shouldShowTaskInPast,
   shouldShowTaskInToday,
   getLapProgress,
-} from "./modules/state-model.js?v=68";
+} from "./modules/state-model.js?v=69";
 import {
   commitStudyRecordChanges,
   getStudyRecordDocuments,
   hydrateStudyRecords,
   syncStudyRecordDocuments,
   stripStudyRecords,
-} from "./modules/study-records.js?v=68";
-import { getDurationSeconds } from "./modules/study-time.js?v=68";
+} from "./modules/study-records.js?v=69";
+import { getDurationSeconds } from "./modules/study-time.js?v=69";
 import {
   addTaskActual,
   addTaskStudyTime,
@@ -65,7 +65,7 @@ import {
   reconcileMinimumCompletions,
   syncTaskProgress,
   uncompleteIfBelowMinimum,
-} from "./modules/record-logic.js?v=68";
+} from "./modules/record-logic.js?v=69";
 import {
   TUTORIAL_COLOR_LEGEND,
   TUTORIAL_FAQS,
@@ -89,10 +89,10 @@ import {
   tutorialNoTargetNote,
   tutorialSnapshot,
   tutorialStepIndexAfterRecord,
-} from "./modules/tutorial.js?v=68";
-import { hasAdminRole } from "./modules/admin-access.js?v=68";
-import { APP_VERSION, decideVersionAction } from "./modules/app-version.js?v=68";
-import { buildGoogleCalendarUrl } from "./modules/google-calendar.js?v=68";
+} from "./modules/tutorial.js?v=69";
+import { hasAdminRole } from "./modules/admin-access.js?v=69";
+import { APP_VERSION, decideVersionAction } from "./modules/app-version.js?v=69";
+import { buildGoogleCalendarUrl } from "./modules/google-calendar.js?v=69";
 import {
   compareGoalsByDeadlineAndSubject,
   compareTasksByDeadlineAndSubject,
@@ -105,7 +105,7 @@ import {
   getEventTypeLabel,
   getSubjectOrder,
   studyHeatLevel,
-} from "./modules/format.js?v=68";
+} from "./modules/format.js?v=69";
 import {
   createSchedulePool,
   findSchedulePool,
@@ -115,7 +115,7 @@ import {
   hasScheduleTaskToday,
   isScheduleComplete,
   moveDueSchedulesToPools,
-} from "./modules/schedule-logic.js?v=68";
+} from "./modules/schedule-logic.js?v=69";
 import {
   canReturnTaskToPool,
   classifyPastTasks,
@@ -126,7 +126,7 @@ import {
   selectPastPools,
   selectPastQuizSchedules,
   selectPastSubmittedSchedules,
-} from "./modules/placement.js?v=68";
+} from "./modules/placement.js?v=69";
 import {
   applyReturnPoolToSource,
   applyReturnTaskToPool,
@@ -136,7 +136,7 @@ import {
   getPoolRemaining,
   resolveReturnTaskPool,
   selectCarryOverdueTasks,
-} from "./modules/pool-operations.js?v=68";
+} from "./modules/pool-operations.js?v=69";
 import {
   buildAdminNotificationCardHtml,
   buildAnnouncementCardHtml,
@@ -149,12 +149,12 @@ import {
   getReadAdminNotificationIds,
   sortAdminNotifications,
   sortAnnouncements,
-} from "./modules/admin-content.js?v=68";
+} from "./modules/admin-content.js?v=69";
 import {
   getAccountLoadErrorMessage,
   getGoogleSignInErrorMessage,
   isFirebaseConfigured,
-} from "./modules/auth-messages.js?v=68";
+} from "./modules/auth-messages.js?v=69";
 
 const LEGACY_STORAGE_KEY = "study-agile-state-v1";
 const STORAGE_KEY_PREFIX = "study-agile-state-v1:";
