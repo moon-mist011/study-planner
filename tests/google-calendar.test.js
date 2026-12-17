@@ -27,7 +27,7 @@ eventTitle: "期末テスト",
 assert.equal(result.origin, "https://calendar.google.com");
 assert.equal(result.pathname, "/calendar/render");
 assert.equal(result.action, "TEMPLATE");
-assert.equal(result.text, "数学");
+assert.equal(result.text, "【数学】【小テスト】");
 // 終日予定の終了日は翌日（排他的）。
 assert.equal(result.dates, "20261220/20261221");
 assert.match(result.details, /科目: 数学/);
@@ -44,7 +44,7 @@ title: "英語レポート",
 subject: "英語",
 date: "2026-12-31",
 }));
-assert.equal(result.text, "英語レポート");
+assert.equal(result.text, "【英語】英語レポート【提出物】");
 // 年をまたいでも終了日は翌日になる。
 assert.equal(result.dates, "20261231/20270101");
 assert.match(result.details, /提出日: 2026年12月31日/);
@@ -86,18 +86,29 @@ scope: "範囲: 50% + 応用?",
 });
 assert.ok(!url.includes("数学 & 理科"));
 const result = parse(url);
-assert.equal(result.text, "数学 & 理科 #1");
+assert.equal(result.text, "【数学】数学 & 理科 #1【小テスト】");
 assert.match(result.details, /範囲: 範囲: 50% \+ 応用\?/);
 });
 
-test("falls back to the subject or kind label when the title is empty", () => {
+test("falls back gracefully when the subject or title is missing", () => {
+// タイトルが無ければ【科目名】【種別】のみ。
 assert.equal(
 parse(buildGoogleCalendarUrl({ kind: "quiz", title: "", subject: "国語", date: "2026-12-20"})).text,
-"国語",
+"【国語】【小テスト】",
 );
+// 科目名が無ければ【科目名】を省く。
+assert.equal(
+parse(buildGoogleCalendarUrl({ kind: "quiz", title: "英単語", date: "2026-12-20"})).text,
+"英単語【小テスト】",
+);
+// どちらも無ければ【種別】のみ。
 assert.equal(
 parse(buildGoogleCalendarUrl({ kind: "submission", date: "2026-12-20"})).text,
-"提出物",
+"【提出物】",
+);
+assert.equal(
+parse(buildGoogleCalendarUrl({ kind: "quiz", title: "  ", subject: " ", date: "2026-12-20"})).text,
+"【小テスト】",
 );
 });
 
@@ -105,4 +116,20 @@ test("returns null when the date is missing or malformed", () => {
 assert.equal(buildGoogleCalendarUrl({ kind: "quiz", title: "数学"}), null);
 assert.equal(buildGoogleCalendarUrl({ kind: "quiz", title: "数学", date: "2026/12/20"}), null);
 assert.equal(buildGoogleCalendarUrl(null), null);
+});
+
+test("formats the title as 【subject】title【kind】 for quizzes and submissions", () => {
+assert.equal(
+parse(buildGoogleCalendarUrl({ kind: "quiz", title: "カレンダー確認用小テスト", subject: "英語", date: "2026-12-20"})).text,
+"【英語】カレンダー確認用小テスト【小テスト】",
+);
+assert.equal(
+parse(buildGoogleCalendarUrl({ kind: "submission", title: "カレンダー確認用提出物", subject: "英語", date: "2026-12-20"})).text,
+"【英語】カレンダー確認用提出物【提出物】",
+);
+// タイトルが科目名と同一ならタイトル部分を省いて重複を避ける。
+assert.equal(
+parse(buildGoogleCalendarUrl({ kind: "quiz", title: "数学", subject: "数学", date: "2026-12-20"})).text,
+"【数学】【小テスト】",
+);
 });

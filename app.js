@@ -1,6 +1,6 @@
-import { firebaseConfig } from "./firebase-config.js?v=61";
-import { initializeAnalytics } from "./modules/analytics.js?v=61";
-import { deleteFirestoreAccountData } from "./modules/account-data.js?v=61";
+import { firebaseConfig } from "./firebase-config.js?v=62";
+import { initializeAnalytics } from "./modules/analytics.js?v=62";
+import { deleteFirestoreAccountData } from "./modules/account-data.js?v=62";
 import {
   addMonths,
   dateKey,
@@ -10,7 +10,7 @@ import {
   getWeekStart,
   getWeekday,
   shiftDate,
-} from "./modules/date-utils.js?v=61";
+} from "./modules/date-utils.js?v=62";
 import {
   emptyState,
   MAX_PERIOD_COUNT,
@@ -39,15 +39,15 @@ import {
   shouldShowTaskInPast,
   shouldShowTaskInToday,
   getLapProgress,
-} from "./modules/state-model.js?v=61";
+} from "./modules/state-model.js?v=62";
 import {
   commitStudyRecordChanges,
   getStudyRecordDocuments,
   hydrateStudyRecords,
   syncStudyRecordDocuments,
   stripStudyRecords,
-} from "./modules/study-records.js?v=61";
-import { getDurationSeconds } from "./modules/study-time.js?v=61";
+} from "./modules/study-records.js?v=62";
+import { getDurationSeconds } from "./modules/study-time.js?v=62";
 import {
   TUTORIAL_COLOR_LEGEND,
   TUTORIAL_FAQS,
@@ -71,10 +71,10 @@ import {
   tutorialNoTargetNote,
   tutorialSnapshot,
   tutorialStepIndexAfterRecord,
-} from "./modules/tutorial.js?v=61";
-import { hasAdminRole } from "./modules/admin-access.js?v=61";
-import { APP_VERSION, decideVersionAction } from "./modules/app-version.js?v=61";
-import { buildGoogleCalendarUrl } from "./modules/google-calendar.js?v=61";
+} from "./modules/tutorial.js?v=62";
+import { hasAdminRole } from "./modules/admin-access.js?v=62";
+import { APP_VERSION, decideVersionAction } from "./modules/app-version.js?v=62";
+import { buildGoogleCalendarUrl } from "./modules/google-calendar.js?v=62";
 
 const LEGACY_STORAGE_KEY = "study-agile-state-v1";
 const STORAGE_KEY_PREFIX = "study-agile-state-v1:";
