@@ -10,8 +10,8 @@ import {
   formatSubmissionDate,
   getWeekStart,
   shiftDate,
-} from "./date-utils.js?v=67";
-import { syncTaskProgress } from "./record-logic.js?v=67";
+} from "./date-utils.js?v=68";
+import { syncTaskProgress } from "./record-logic.js?v=68";
 
 export function getSchedulePoolStart(dueDate) {
   return getWeekStart(dueDate);
