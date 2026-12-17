@@ -1,6 +1,6 @@
-import { firebaseConfig } from "./firebase-config.js?v=70";
-import { initializeAnalytics } from "./modules/analytics.js?v=70";
-import { deleteFirestoreAccountData } from "./modules/account-data.js?v=70";
+import { firebaseConfig } from "./firebase-config.js?v=71";
+import { initializeAnalytics } from "./modules/analytics.js?v=71";
+import { deleteFirestoreAccountData } from "./modules/account-data.js?v=71";
 import {
   addMonths,
   dateKey,
@@ -10,7 +10,7 @@ import {
   getWeekStart,
   getWeekday,
   shiftDate,
-} from "./modules/date-utils.js?v=70";
+} from "./modules/date-utils.js?v=71";
 import {
   emptyState,
   MAX_PERIOD_COUNT,
@@ -39,15 +39,15 @@ import {
   shouldShowTaskInPast,
   shouldShowTaskInToday,
   getLapProgress,
-} from "./modules/state-model.js?v=70";
+} from "./modules/state-model.js?v=71";
 import {
   commitStudyRecordChanges,
   getStudyRecordDocuments,
   hydrateStudyRecords,
   syncStudyRecordDocuments,
   stripStudyRecords,
-} from "./modules/study-records.js?v=70";
-import { getDurationSeconds } from "./modules/study-time.js?v=70";
+} from "./modules/study-records.js?v=71";
+import { getDurationSeconds } from "./modules/study-time.js?v=71";
 import {
   addTaskActual,
   addTaskStudyTime,
@@ -65,7 +65,7 @@ import {
   reconcileMinimumCompletions,
   syncTaskProgress,
   uncompleteIfBelowMinimum,
-} from "./modules/record-logic.js?v=70";
+} from "./modules/record-logic.js?v=71";
 import {
   TUTORIAL_COLOR_LEGEND,
   TUTORIAL_FAQS,
@@ -89,10 +89,10 @@ import {
   tutorialNoTargetNote,
   tutorialSnapshot,
   tutorialStepIndexAfterRecord,
-} from "./modules/tutorial.js?v=70";
-import { hasAdminRole } from "./modules/admin-access.js?v=70";
-import { APP_VERSION, decideVersionAction } from "./modules/app-version.js?v=70";
-import { buildGoogleCalendarUrl } from "./modules/google-calendar.js?v=70";
+} from "./modules/tutorial.js?v=71";
+import { hasAdminRole } from "./modules/admin-access.js?v=71";
+import { APP_VERSION, decideVersionAction } from "./modules/app-version.js?v=71";
+import { buildGoogleCalendarUrl } from "./modules/google-calendar.js?v=71";
 import {
   compareGoalsByDeadlineAndSubject,
   compareTasksByDeadlineAndSubject,
@@ -105,7 +105,7 @@ import {
   getEventTypeLabel,
   getSubjectOrder,
   studyHeatLevel,
-} from "./modules/format.js?v=70";
+} from "./modules/format.js?v=71";
 import {
   createSchedulePool,
   findSchedulePool,
@@ -115,7 +115,7 @@ import {
   hasScheduleTaskToday,
   isScheduleComplete,
   moveDueSchedulesToPools,
-} from "./modules/schedule-logic.js?v=70";
+} from "./modules/schedule-logic.js?v=71";
 import {
   canReturnTaskToPool,
   classifyPastTasks,
@@ -126,7 +126,7 @@ import {
   selectPastPools,
   selectPastQuizSchedules,
   selectPastSubmittedSchedules,
-} from "./modules/placement.js?v=70";
+} from "./modules/placement.js?v=71";
 import {
   applyReturnPoolToSource,
   applyReturnTaskToPool,
@@ -136,7 +136,7 @@ import {
   getPoolRemaining,
   resolveReturnTaskPool,
   selectCarryOverdueTasks,
-} from "./modules/pool-operations.js?v=70";
+} from "./modules/pool-operations.js?v=71";
 import {
   buildAdminNotificationCardHtml,
   buildAnnouncementCardHtml,
@@ -149,12 +149,12 @@ import {
   getReadAdminNotificationIds,
   sortAdminNotifications,
   sortAnnouncements,
-} from "./modules/admin-content.js?v=70";
+} from "./modules/admin-content.js?v=71";
 import {
   getAccountLoadErrorMessage,
   getGoogleSignInErrorMessage,
   isFirebaseConfigured,
-} from "./modules/auth-messages.js?v=70";
+} from "./modules/auth-messages.js?v=71";
 
 const LEGACY_STORAGE_KEY = "study-agile-state-v1";
 const STORAGE_KEY_PREFIX = "study-agile-state-v1:";
@@ -2042,7 +2042,7 @@ function googleCalendarLink(schedule, { className = "text-button" } = {}) {
   const url = buildGoogleCalendarUrl(schedule);
   if (!url) return "";
   const label = `${schedule.title || "予定"}をGoogleカレンダーに追加`;
-  return `<a class="${className}" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHtml(label)}" title="Googleカレンダーの予定作成画面を開きます。登録するかどうかは自由です">Googleカレンダーに追加</a>`;
+  return `<a class="${className}" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHtml(label)}" title="Googleカレンダーの予定作成画面を開きます。登録するかどうかは自由です"><span class="label-full">Googleカレンダーに追加</span><span class="label-short">カレンダーに追加</span></a>`;
 }
 
 function scheduleForCalendar(quiz) {
@@ -2069,13 +2069,13 @@ function renderQuizCard(quiz, { past = false } = {}) {
   // 過去の小テストには「週間プールへ」「今日のToDoへ」を出さない
   const poolButton = past || matchingPool || completedTask
     ? ""
-    : `<button class="text-button" type="button" data-add-schedule-pool="${escapeHtml(quiz.sourceGoalId || quiz.id)}" data-schedule-source="${quiz.sourceGoalId ? "goal" : "quiz"}">週間プールへ</button>`;
+    : `<button class="text-button" type="button" data-add-schedule-pool="${escapeHtml(quiz.sourceGoalId || quiz.id)}" data-schedule-source="${quiz.sourceGoalId ? "goal" : "quiz"}"><span class="label-full">週間プールへ</span><span class="label-short">プールへ</span></button>`;
   const calendarLink = past ? "" : googleCalendarLink(scheduleForCalendar(quiz));
   const actions = quiz.sourceGoalId
     ? `${poolButton}${calendarLink}<button class="text-button icon-action" type="button" data-edit-goal="${escapeHtml(quiz.sourceGoalId)}" aria-label="長期計画を編集" title="編集">${ICONS.edit}</button>`
     : `<button class="text-button icon-action" type="button" data-edit-quiz="${escapeHtml(quiz.id)}" aria-label="予定を編集" title="編集">${ICONS.edit}</button>
        ${poolButton}
-       ${past || completedTask || hasTodayTask ? "" : `<button class="text-button" type="button" data-add-quiz-task="${escapeHtml(quiz.id)}">今日のToDoへ</button>`}
+       ${past || completedTask || hasTodayTask ? "" : `<button class="text-button" type="button" data-add-quiz-task="${escapeHtml(quiz.id)}"><span class="label-full">今日のToDoへ</span><span class="label-short">ToDoへ</span></button>`}
        ${calendarLink}
        <button class="text-button icon-action" type="button" data-duplicate-quiz="${escapeHtml(quiz.id)}" aria-label="予定を複製" title="複製">${ICONS.copy}</button>
        <button class="text-button icon-action delete-button" type="button" data-delete-quiz="${escapeHtml(quiz.id)}" aria-label="予定を削除" title="削除">${ICONS.trash}</button>`;
