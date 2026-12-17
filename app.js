@@ -1,6 +1,6 @@
-import { firebaseConfig } from "./firebase-config.js?v=62";
-import { initializeAnalytics } from "./modules/analytics.js?v=62";
-import { deleteFirestoreAccountData } from "./modules/account-data.js?v=62";
+import { firebaseConfig } from "./firebase-config.js?v=63";
+import { initializeAnalytics } from "./modules/analytics.js?v=63";
+import { deleteFirestoreAccountData } from "./modules/account-data.js?v=63";
 import {
   addMonths,
   dateKey,
@@ -10,7 +10,7 @@ import {
   getWeekStart,
   getWeekday,
   shiftDate,
-} from "./modules/date-utils.js?v=62";
+} from "./modules/date-utils.js?v=63";
 import {
   emptyState,
   MAX_PERIOD_COUNT,
@@ -39,15 +39,15 @@ import {
   shouldShowTaskInPast,
   shouldShowTaskInToday,
   getLapProgress,
-} from "./modules/state-model.js?v=62";
+} from "./modules/state-model.js?v=63";
 import {
   commitStudyRecordChanges,
   getStudyRecordDocuments,
   hydrateStudyRecords,
   syncStudyRecordDocuments,
   stripStudyRecords,
-} from "./modules/study-records.js?v=62";
-import { getDurationSeconds } from "./modules/study-time.js?v=62";
+} from "./modules/study-records.js?v=63";
+import { getDurationSeconds } from "./modules/study-time.js?v=63";
 import {
   TUTORIAL_COLOR_LEGEND,
   TUTORIAL_FAQS,
@@ -71,10 +71,23 @@ import {
   tutorialNoTargetNote,
   tutorialSnapshot,
   tutorialStepIndexAfterRecord,
-} from "./modules/tutorial.js?v=62";
-import { hasAdminRole } from "./modules/admin-access.js?v=62";
-import { APP_VERSION, decideVersionAction } from "./modules/app-version.js?v=62";
-import { buildGoogleCalendarUrl } from "./modules/google-calendar.js?v=62";
+} from "./modules/tutorial.js?v=63";
+import { hasAdminRole } from "./modules/admin-access.js?v=63";
+import { APP_VERSION, decideVersionAction } from "./modules/app-version.js?v=63";
+import { buildGoogleCalendarUrl } from "./modules/google-calendar.js?v=63";
+import {
+  compareGoalsByDeadlineAndSubject,
+  compareTasksByDeadlineAndSubject,
+  escapeHtml,
+  formatCalendarDuration,
+  formatDetailDate,
+  formatDetailDateRange,
+  formatDetailDuration,
+  formatDuration,
+  getEventTypeLabel,
+  getSubjectOrder,
+  studyHeatLevel,
+} from "./modules/format.js?v=63";
 
 const LEGACY_STORAGE_KEY = "study-agile-state-v1";
 const STORAGE_KEY_PREFIX = "study-agile-state-v1:";
@@ -1428,16 +1441,6 @@ elements.carryOverdueTasks?.addEventListener("click", () => {
   openCarryOverdueDialog();
 });
 
-function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, (character) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;",
-  })[character]);
-}
-
 function getTaskLapProgress(task) {
   // 周回バーは日々のToDoのみ。非日々タスクは最低達成バーのみ表示する。
   if (!task.dailyTodo) return null;
@@ -1521,15 +1524,6 @@ function render() {
   maybeAutoAdvanceTutorial();
 }
 
-function formatDuration(seconds) {
-  const numericSeconds = Number(seconds);
-  const total = Number.isFinite(numericSeconds) ? Math.max(0, Math.floor(numericSeconds)) : 0;
-  const hours = String(Math.floor(total / 3600)).padStart(2, "0");
-  const minutes = String(Math.floor((total % 3600) / 60)).padStart(2, "0");
-  const remainingSeconds = String(total % 60).padStart(2, "0");
-  return `${hours}:${minutes}:${remainingSeconds}`;
-}
-
 function getRecordingTask() {
   return state.tasks.find((task) => task.id === state.studyTimer?.taskId);
 }
@@ -1576,20 +1570,6 @@ function hasRecordedAmountForDate(date) {
   return state.tasks.some((task) => isTaskMinimumAchieved(task, getTaskStudyRecordOnDate(task, date).amount));
 }
 
-function studyHeatLevel(seconds) {
-  const minutes = Math.floor(seconds / 60);
-  if (minutes === 0) return 0;
-  if (minutes < 30) return 1;
-  if (minutes < 60) return 2;
-  if (minutes < 120) return 3;
-  if (minutes < 180) return 4;
-  return 5;
-}
-
-function formatCalendarDuration(seconds) {
-  return formatDuration(Math.floor(seconds / 60) * 60);
-}
-
 function renderRecordingClock() {
   const now = new Date();
   elements.recordingClock.textContent = `${new Intl.DateTimeFormat("ja-JP", {
@@ -1608,7 +1588,7 @@ function renderRecording() {
   elements.recordingSession.hidden = showingTaskSelect;
   const todayTasks = state.tasks
     .filter((item) => item.dailyTodo || item.date === today)
-    .sort(compareTasksByDeadlineAndSubject);
+    .sort((a, b) => compareTasksByDeadlineAndSubject(a, b, getTaskSubjectOrder));
   const renderTaskOption = (item) => {
     const pool = state.pools.find((poolItem) => poolItem.id === item.poolId);
     const title = pool?.title || item.title;
@@ -1852,22 +1832,7 @@ function updateSettingsSubjectMoveButtons() {
 function getTaskSubjectOrder(task) {
   const pool = state.pools.find((item) => item.id === task.poolId);
   const subject = pool?.subject || task.subject;
-  return getSubjectOrder(subject);
-}
-
-function getSubjectOrder(subject) {
-  const index = state.settings.subjects.indexOf(subject);
-  return index < 0 ? state.settings.subjects.length : index;
-}
-
-function compareTasksByDeadlineAndSubject(a, b) {
-  return b.date.localeCompare(a.date) || getTaskSubjectOrder(a) - getTaskSubjectOrder(b);
-}
-
-function compareGoalsByDeadlineAndSubject(a, b) {
-  const dateA = a.deadline || a.submissionDate || "9999-12-31";
-  const dateB = b.deadline || b.submissionDate || "9999-12-31";
-  return dateA.localeCompare(dateB) || getSubjectOrder(a.subject) - getSubjectOrder(b.subject);
+  return getSubjectOrder(subject, state.settings.subjects);
 }
 
 function renderSummary() {
@@ -1896,7 +1861,7 @@ function renderTasks() {
   const pastTasks = state.tasks
     .filter((task) => shouldShowTaskInPast(task, state, today))
     .filter((task) => matchesSubjectFilter("past", getTaskSubject(task)))
-    .sort(compareTasksByDeadlineAndSubject);
+    .sort((a, b) => compareTasksByDeadlineAndSubject(a, b, getTaskSubjectOrder));
   const overdueTasks = visibleTasks.filter((task) => task.date < today);
   elements.tasksEmpty.hidden = visibleTasks.length > 0 || visibleDailyTasks.length > 0;
   if (!elements.tasksEmpty.hidden) {
@@ -2149,7 +2114,7 @@ function renderEventCard(event, isInFutureList = false, subjectSection = "events
   const eventGoals = state.goals
     .filter((goal) => goal.eventId === event.id)
     .filter((goal) => matchesSubjectFilter(subjectSection, goal.subject))
-    .sort(compareGoalsByDeadlineAndSubject);
+    .sort((a, b) => compareGoalsByDeadlineAndSubject(a, b, state.settings.subjects));
   const typeLabel = getEventTypeLabel(event.type);
   const eventDates = event.start && event.end
     ? `${formatDate(event.start)} — ${formatDate(event.end)}`
@@ -2173,15 +2138,6 @@ function renderEventCard(event, isInFutureList = false, subjectSection = "events
       : `<p class="muted-empty">このイベントの長期計画はまだありません。</p>`}
     </div>
   </article>`;
-}
-
-function getEventTypeLabel(type) {
-  return {
-    holiday: "長期休暇",
-    regular_exam: "定期試験",
-    mock_exam: "模擬試験",
-    other: "その他",
-  }[type] || "その他";
 }
 
 function renderGoalCard(goal) {
@@ -2481,7 +2437,7 @@ function renderCalendar() {
 function renderSubjectBreakdown(subjects, totalSeconds) {
   const longestSubject = Math.max(0, ...subjects.values());
   return [...subjects]
-    .sort((a, b) => b[1] - a[1] || getSubjectOrder(a[0]) - getSubjectOrder(b[0]))
+    .sort((a, b) => b[1] - a[1] || getSubjectOrder(a[0], state.settings.subjects) - getSubjectOrder(b[0], state.settings.subjects))
     .map(([subject, seconds]) => `<li>
       <span>${escapeHtml(subject)}</span>
       <span>${Math.round((seconds / totalSeconds) * 100)}%</span>
@@ -3041,7 +2997,7 @@ function openDialog(dialog) {
     const taskSelect = form.elements.taskId;
     const studyTasks = state.tasks
       .filter((task) => task.status !== "closed")
-      .sort((a, b) => compareTasksByDeadlineAndSubject(a, b) || a.title.localeCompare(b.title));
+      .sort((a, b) => compareTasksByDeadlineAndSubject(a, b, getTaskSubjectOrder) || a.title.localeCompare(b.title));
     taskSelect.innerHTML = `<option value="" selected disabled>${studyTasks.length ? "タスクを選択してください" : "記録できるタスクがありません"}</option>${studyTasks
       .map((task) => {
         const pool = state.pools.find((item) => item.id === task.poolId);
@@ -4566,21 +4522,6 @@ document.querySelector("#carry-pool-form").addEventListener("submit", (event) =>
   saveStateAndClose(elements.carryPoolDialog, form);
 });
 
-function formatDetailDate(value) {
-  return value ? formatDate(value, { year: "numeric", month: "long", day: "numeric" }) : "";
-}
-
-function formatDetailDateRange(start, end) {
-  const formattedStart = formatDetailDate(start);
-  const formattedEnd = formatDetailDate(end);
-  if (formattedStart && formattedEnd) return `${formattedStart} 〜 ${formattedEnd}`;
-  return formattedStart || formattedEnd;
-}
-
-function formatDetailDuration(seconds) {
-  return formatDuration(seconds);
-}
-
 function openTaskDetails(task) {
   const pool = state.pools.find((item) => item.id === task.poolId);
   const recorded = Number(task.actual || 0);
@@ -5271,7 +5212,7 @@ function renderPastSection() {
   const pastTasks = state.tasks
     .filter((task) => shouldShowTaskInPast(task, state, today))
     .filter((task) => matchesSubjectFilter("past", getTaskSubject(task)))
-    .sort(compareTasksByDeadlineAndSubject);
+    .sort((a, b) => compareTasksByDeadlineAndSubject(a, b, getTaskSubjectOrder));
   const dailyTasks = pastTasks.filter((task) => task.dailyTodo);
   const scheduleTasks = pastTasks.filter((task) => !task.dailyTodo && isScheduleTask(task));
   const eventTasks = pastTasks.filter((task) => !task.dailyTodo && !isScheduleTask(task));
