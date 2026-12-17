@@ -1,6 +1,6 @@
-import { firebaseConfig } from "./firebase-config.js?v=67";
-import { initializeAnalytics } from "./modules/analytics.js?v=67";
-import { deleteFirestoreAccountData } from "./modules/account-data.js?v=67";
+import { firebaseConfig } from "./firebase-config.js?v=68";
+import { initializeAnalytics } from "./modules/analytics.js?v=68";
+import { deleteFirestoreAccountData } from "./modules/account-data.js?v=68";
 import {
   addMonths,
   dateKey,
@@ -10,7 +10,7 @@ import {
   getWeekStart,
   getWeekday,
   shiftDate,
-} from "./modules/date-utils.js?v=67";
+} from "./modules/date-utils.js?v=68";
 import {
   emptyState,
   MAX_PERIOD_COUNT,
@@ -39,15 +39,15 @@ import {
   shouldShowTaskInPast,
   shouldShowTaskInToday,
   getLapProgress,
-} from "./modules/state-model.js?v=67";
+} from "./modules/state-model.js?v=68";
 import {
   commitStudyRecordChanges,
   getStudyRecordDocuments,
   hydrateStudyRecords,
   syncStudyRecordDocuments,
   stripStudyRecords,
-} from "./modules/study-records.js?v=67";
-import { getDurationSeconds } from "./modules/study-time.js?v=67";
+} from "./modules/study-records.js?v=68";
+import { getDurationSeconds } from "./modules/study-time.js?v=68";
 import {
   addTaskActual,
   addTaskStudyTime,
@@ -65,7 +65,7 @@ import {
   reconcileMinimumCompletions,
   syncTaskProgress,
   uncompleteIfBelowMinimum,
-} from "./modules/record-logic.js?v=67";
+} from "./modules/record-logic.js?v=68";
 import {
   TUTORIAL_COLOR_LEGEND,
   TUTORIAL_FAQS,
@@ -89,10 +89,10 @@ import {
   tutorialNoTargetNote,
   tutorialSnapshot,
   tutorialStepIndexAfterRecord,
-} from "./modules/tutorial.js?v=67";
-import { hasAdminRole } from "./modules/admin-access.js?v=67";
-import { APP_VERSION, decideVersionAction } from "./modules/app-version.js?v=67";
-import { buildGoogleCalendarUrl } from "./modules/google-calendar.js?v=67";
+} from "./modules/tutorial.js?v=68";
+import { hasAdminRole } from "./modules/admin-access.js?v=68";
+import { APP_VERSION, decideVersionAction } from "./modules/app-version.js?v=68";
+import { buildGoogleCalendarUrl } from "./modules/google-calendar.js?v=68";
 import {
   compareGoalsByDeadlineAndSubject,
   compareTasksByDeadlineAndSubject,
@@ -105,7 +105,7 @@ import {
   getEventTypeLabel,
   getSubjectOrder,
   studyHeatLevel,
-} from "./modules/format.js?v=67";
+} from "./modules/format.js?v=68";
 import {
   createSchedulePool,
   findSchedulePool,
@@ -115,7 +115,7 @@ import {
   hasScheduleTaskToday,
   isScheduleComplete,
   moveDueSchedulesToPools,
-} from "./modules/schedule-logic.js?v=67";
+} from "./modules/schedule-logic.js?v=68";
 import {
   canReturnTaskToPool,
   classifyPastTasks,
@@ -126,7 +126,7 @@ import {
   selectPastPools,
   selectPastQuizSchedules,
   selectPastSubmittedSchedules,
-} from "./modules/placement.js?v=67";
+} from "./modules/placement.js?v=68";
 import {
   applyReturnPoolToSource,
   applyReturnTaskToPool,
@@ -136,7 +136,25 @@ import {
   getPoolRemaining,
   resolveReturnTaskPool,
   selectCarryOverdueTasks,
-} from "./modules/pool-operations.js?v=67";
+} from "./modules/pool-operations.js?v=68";
+import {
+  buildAdminNotificationCardHtml,
+  buildAnnouncementCardHtml,
+  countUnreadItems,
+  getAdminNotificationLoadErrorMessage,
+  getAdminNotificationsStatus,
+  getAnnouncementLoadErrorMessage,
+  getAnnouncementsStatus,
+  getAnnouncementUnreadSummary,
+  getReadAdminNotificationIds,
+  sortAdminNotifications,
+  sortAnnouncements,
+} from "./modules/admin-content.js?v=68";
+import {
+  getAccountLoadErrorMessage,
+  getGoogleSignInErrorMessage,
+  isFirebaseConfigured,
+} from "./modules/auth-messages.js?v=68";
 
 const LEGACY_STORAGE_KEY = "study-agile-state-v1";
 const STORAGE_KEY_PREFIX = "study-agile-state-v1:";
@@ -206,104 +224,55 @@ async function initializeSystemConfigAccess(user) {
 }
 
 function updateAnnouncementUnreadUI() {
-  const announcementUnreadCount = announcements.filter((announcement) => !readAnnouncementIds.has(announcement.id)).length;
-  const personalUnreadCount = adminNotifications.filter((notification) => !readAdminNotificationIds.has(notification.id)).length;
-  const unreadCount = announcementUnreadCount + personalUnreadCount;
-  const hasUnread = Boolean(currentUser) && unreadCount > 0;
+  const { hasUnread, ariaLabel } = getAnnouncementUnreadSummary({
+    announcements,
+    readAnnouncementIds,
+    adminNotifications,
+    readAdminNotificationIds,
+    hasUser: currentUser,
+  });
   elements.announcementsBadge.hidden = !hasUnread;
   elements.menuUnreadBadge.hidden = !hasUnread;
-  elements.announcementsNavButton.setAttribute(
-    "aria-label",
-    hasUnread ? `お知らせ、未読${unreadCount}件` : "お知らせ",
-  );
+  elements.announcementsNavButton.setAttribute("aria-label", ariaLabel);
 }
 
 function renderAnnouncements() {
-  const unreadCount = announcements.filter((announcement) => !readAnnouncementIds.has(announcement.id)).length;
+  const unreadCount = countUnreadItems(announcements, readAnnouncementIds);
   renderAdminNotifications();
-  elements.announcementsList.innerHTML = announcements.map((announcement) => {
-    const isRead = readAnnouncementIds.has(announcement.id);
-    const isExpanded = expandedAnnouncementIds.has(announcement.id);
-    const titleId = `announcement-title-${escapeHtml(announcement.id)}`;
-    const bodyId = `announcement-body-${escapeHtml(announcement.id)}`;
-    const categoryLabels = { info: "お知らせ", update: "アップデート", maintenance: "メンテナンス" };
-    const category = categoryLabels[announcement.category] || categoryLabels.info;
-    const publishedDate = announcement.publishedAt?.toDate
-      ? new Intl.DateTimeFormat("ja-JP", { year: "numeric", month: "long", day: "numeric" })
-        .format(announcement.publishedAt.toDate())
-      : "";
-    return `<article class="announcement-card${isRead ? " is-read" : ""}">
-      <button class="announcement-toggle" type="button" data-toggle-announcement="${escapeHtml(announcement.id)}"
-        aria-expanded="${isExpanded}" aria-controls="${bodyId}" aria-labelledby="${titleId}">
-        <span class="announcement-unread-dot" aria-hidden="true"></span>
-        <span class="announcement-heading">
-          <strong id="${titleId}">${escapeHtml(announcement.title || "（タイトルなし）")}</strong>
-          <span class="announcement-meta"><span class="announcement-category">${category}</span>${publishedDate ? `<time>${escapeHtml(publishedDate)}</time>` : ""}</span>
-        </span>
-        <span class="announcement-chevron" aria-hidden="true">⌄</span>
-      </button>
-      <div class="announcement-body" id="${bodyId}"${isExpanded ? "" : " hidden"}>${escapeHtml(announcement.body || "")}</div>
-    </article>`;
-  }).join("");
+  elements.announcementsList.innerHTML = announcements.map((announcement) => buildAnnouncementCardHtml(announcement, {
+    isRead: readAnnouncementIds.has(announcement.id),
+    isExpanded: expandedAnnouncementIds.has(announcement.id),
+    escapeHtml,
+  })).join("");
   elements.announcementsEmpty.hidden = isGuest || announcements.length > 0;
-  if (isGuest) {
-    elements.announcementsStatus.textContent = "Googleアカウントでログインするとお知らせを確認できます。";
-    elements.announcementsStatus.classList.remove("error");
-  } else if (announcementLoadError) {
-    elements.announcementsStatus.textContent = announcementLoadError;
-    elements.announcementsStatus.classList.add("error");
-  } else if (announcementsLoading) {
-    elements.announcementsStatus.textContent = "お知らせを読み込んでいます。";
-    elements.announcementsStatus.classList.remove("error");
-  } else if (announcements.length === 0) {
-    elements.announcementsStatus.textContent = "";
-    elements.announcementsStatus.classList.remove("error");
-  } else {
-    elements.announcementsStatus.textContent = unreadCount ? `未読のお知らせ ${unreadCount} 件` : "すべて既読です";
-    elements.announcementsStatus.classList.remove("error");
-  }
+  const announcementsStatus = getAnnouncementsStatus({
+    isGuest,
+    loadError: announcementLoadError,
+    loading: announcementsLoading,
+    totalCount: announcements.length,
+    unreadCount,
+  });
+  elements.announcementsStatus.textContent = announcementsStatus.text;
+  elements.announcementsStatus.classList.toggle("error", announcementsStatus.isError);
   updateAnnouncementUnreadUI();
 }
 
 function renderAdminNotifications() {
-  const unreadCount = adminNotifications.filter((notification) => !readAdminNotificationIds.has(notification.id)).length;
-  elements.adminNotificationsList.innerHTML = adminNotifications.map((notification) => {
-    const isRead = readAdminNotificationIds.has(notification.id);
-    const isExpanded = expandedAdminNotificationIds.has(notification.id);
-    const titleId = `personal-notification-title-${escapeHtml(notification.id)}`;
-    const bodyId = `personal-notification-body-${escapeHtml(notification.id)}`;
-    const createdDate = notification.createdAt?.toDate
-      ? new Intl.DateTimeFormat("ja-JP", { year: "numeric", month: "long", day: "numeric" })
-        .format(notification.createdAt.toDate())
-      : "";
-    return `<article class="announcement-card${isRead ? " is-read" : ""}">
-      <button class="announcement-toggle" type="button" data-toggle-admin-notification="${escapeHtml(notification.id)}"
-        aria-expanded="${isExpanded}" aria-controls="${bodyId}" aria-labelledby="${titleId}">
-        <span class="announcement-unread-dot" aria-hidden="true"></span>
-        <span class="announcement-heading">
-          <strong id="${titleId}">${escapeHtml(notification.title || "（タイトルなし）")}</strong>
-          <span class="announcement-meta"><span class="announcement-category">個別通知</span>${createdDate ? `<time>${escapeHtml(createdDate)}</time>` : ""}</span>
-        </span>
-        <span class="announcement-chevron" aria-hidden="true">⌄</span>
-      </button>
-      <div class="announcement-body" id="${bodyId}"${isExpanded ? "" : " hidden"}>${escapeHtml(notification.body || "")}</div>
-    </article>`;
-  }).join("");
+  const unreadCount = countUnreadItems(adminNotifications, readAdminNotificationIds);
+  elements.adminNotificationsList.innerHTML = adminNotifications.map((notification) => buildAdminNotificationCardHtml(notification, {
+    isRead: readAdminNotificationIds.has(notification.id),
+    isExpanded: expandedAdminNotificationIds.has(notification.id),
+    escapeHtml,
+  })).join("");
   elements.adminNotificationsEmpty.hidden = isGuest || adminNotifications.length > 0;
-  if (isGuest) {
-    elements.adminNotificationsStatus.textContent = "Googleアカウントでログインすると個別通知を確認できます。";
-    elements.adminNotificationsStatus.classList.remove("error");
-  } else if (adminNotificationLoadError) {
-    elements.adminNotificationsStatus.textContent = adminNotificationLoadError;
-    elements.adminNotificationsStatus.classList.add("error");
-  } else if (adminNotificationsLoading) {
-    elements.adminNotificationsStatus.textContent = "個別通知を読み込んでいます。";
-    elements.adminNotificationsStatus.classList.remove("error");
-  } else {
-    elements.adminNotificationsStatus.textContent =
-      unreadCount > 0 ? `未読の個別通知 ${unreadCount} 件` : "新しい個別通知はありません。";
-    elements.adminNotificationsStatus.classList.remove("error");
-  }
+  const adminNotificationsStatus = getAdminNotificationsStatus({
+    isGuest,
+    loadError: adminNotificationLoadError,
+    loading: adminNotificationsLoading,
+    unreadCount,
+  });
+  elements.adminNotificationsStatus.textContent = adminNotificationsStatus.text;
+  elements.adminNotificationsStatus.classList.toggle("error", adminNotificationsStatus.isError);
 }
 
 function initializeAnnouncements(user) {
@@ -331,14 +300,10 @@ function initializeAnnouncements(user) {
   const readsCollection = firestoreApi.collection(userStateRef, "announcementReads");
   const unsubscribeAnnouncements = firestoreApi.onSnapshot(announcementsQuery, (snapshot) => {
     if (generation !== announcementsGeneration || currentUser?.uid !== user.uid) return;
-    announcements = snapshot.docs.map((announcementDoc) => ({
+    announcements = sortAnnouncements(snapshot.docs.map((announcementDoc) => ({
       id: announcementDoc.id,
       ...announcementDoc.data(),
-    })).sort((left, right) => {
-      const leftTime = left.publishedAt?.toMillis?.() || 0;
-      const rightTime = right.publishedAt?.toMillis?.() || 0;
-      return rightTime - leftTime || String(left.title || "").localeCompare(String(right.title || ""), "ja");
-    });
+    })));
     announcementsLoading = false;
     announcementLoadError = "";
     renderAnnouncements();
@@ -346,9 +311,7 @@ function initializeAnnouncements(user) {
     if (generation !== announcementsGeneration) return;
     console.error("公開お知らせを読み込めませんでした。", error);
     announcementsLoading = false;
-    announcementLoadError = error.code === "permission-denied"
-      ? "お知らせの読み取りが拒否されました。Firestoreルールをデプロイしてください。"
-      : "お知らせを読み込めませんでした。通信状態を確認してください。";
+    announcementLoadError = getAnnouncementLoadErrorMessage(error);
     renderAnnouncements();
   });
   const unsubscribeReads = firestoreApi.onSnapshot(readsCollection, (snapshot) => {
@@ -364,17 +327,11 @@ function initializeAnnouncements(user) {
   const adminNotificationsCollection = firestoreApi.collection(userStateRef, "adminNotifications");
   const unsubscribeAdminNotifications = firestoreApi.onSnapshot(adminNotificationsCollection, (snapshot) => {
     if (generation !== announcementsGeneration || currentUser?.uid !== user.uid) return;
-    adminNotifications = snapshot.docs.map((notificationDoc) => ({
+    adminNotifications = sortAdminNotifications(snapshot.docs.map((notificationDoc) => ({
       id: notificationDoc.id,
       ...notificationDoc.data(),
-    })).sort((left, right) => {
-      const leftTime = left.createdAt?.toMillis?.() || 0;
-      const rightTime = right.createdAt?.toMillis?.() || 0;
-      return rightTime - leftTime;
-    });
-    readAdminNotificationIds = new Set(
-      adminNotifications.filter((notification) => notification.readAt).map((notification) => notification.id),
-    );
+    })));
+    readAdminNotificationIds = getReadAdminNotificationIds(adminNotifications);
     adminNotificationsLoading = false;
     adminNotificationLoadError = "";
     renderAnnouncements();
@@ -382,9 +339,7 @@ function initializeAnnouncements(user) {
     if (generation !== announcementsGeneration) return;
     console.error("個別通知を読み込めませんでした。", error);
     adminNotificationsLoading = false;
-    adminNotificationLoadError = error.code === "permission-denied"
-      ? "個別通知の読み取りが拒否されました。Firestoreルールをデプロイしてください。"
-      : "個別通知を読み込めませんでした。通信状態を確認してください。";
+    adminNotificationLoadError = getAdminNotificationLoadErrorMessage(error);
     renderAnnouncements();
   });
   announcementsUnsubscribe = () => {
@@ -854,44 +809,6 @@ function setLoader(status) {
   authLoader.classList.toggle("is-done", status === "done");
 }
 
-function isFirebaseConfigured() {
-  return ["apiKey", "authDomain", "projectId", "appId"].every((key) => (
-    typeof firebaseConfig[key] === "string" && firebaseConfig[key].trim().length > 0
-  ));
-}
-
-function getAccountLoadErrorMessage(error) {
-  if (error?.code === "permission-denied") {
-    return "Firestoreへのアクセスが拒否されました。Firebase ConsoleでプロジェクトとFirestoreルールの公開状態を確認してください。 (permission-denied)";
-  }
-  if (error?.code === "unavailable") {
-    return "Firestoreに接続できません。通信状態を確認して再読み込みしてください。 (unavailable)";
-  }
-  if (error?.code === "failed-precondition") {
-    return "Firestoreの設定を確認できませんでした。Firebase ConsoleでFirestore Databaseが作成済みか確認してください。 (failed-precondition)";
-  }
-  const errorCode = typeof error?.code === "string" ? ` (${error.code})` : "";
-  return `データを読み込めませんでした。通信状態を確認し、再読み込みしてください。${errorCode}`;
-}
-
-function getGoogleSignInErrorMessage(error) {
-  const messages = {
-    "auth/unauthorized-domain": "このサイトのドメインがFirebase Authenticationで許可されていません。Firebase ConsoleのAuthentication → Settings → Authorized domainsに現在のドメインを追加してください。",
-    "auth/operation-not-allowed": "Firebase ConsoleでAuthenticationのGoogleログインを有効にしてください。",
-    "auth/popup-blocked": "ブラウザがログイン用ポップアップをブロックしました。ポップアップを許可して再試行してください。",
-    "auth/popup-closed-by-user": "ログイン画面が閉じられました。もう一度お試しください。",
-    "auth/cancelled-popup-request": "別のログイン画面が開かれたため、この操作はキャンセルされました。",
-    "auth/network-request-failed": "Firebaseに接続できません。通信状態や広告・トラッキング防止機能を確認してください。",
-    "auth/invalid-api-key": "FirebaseのWeb APIキーが無効です。firebase-config.jsとGoogle CloudのAPIキー設定を確認してください。",
-    "auth/invalid-credential": "Google認証情報を確認できませんでした。Firebase ConsoleのGoogleログイン設定とOAuth設定を確認してください。",
-    "auth/unauthorized-continue-uri": "ログイン後の遷移先ドメインが許可されていません。Firebase Authenticationの承認済みドメインを確認してください。",
-    "auth/too-many-requests": "試行回数が多すぎます。しばらく待ってから再試行してください。",
-  };
-  const code = typeof error?.code === "string" ? error.code : "";
-  const detail = code ? ` (${code})` : "";
-  return `${messages[code] || "Googleログインに失敗しました。Firebaseの設定とブラウザのコンソールを確認してください。"}${detail}`;
-}
-
 async function loadUserState(user) {
   const generation = ++authLoadGeneration;
   let loadStage = "Firestoreのドキュメント参照を作成";
@@ -1122,7 +1039,7 @@ function handleAuthStateChange(user) {
 }
 
 async function initializeAuth() {
-  if (!isFirebaseConfigured()) {
+  if (!isFirebaseConfigured(firebaseConfig)) {
     authInitializing = false;
     setAuthMessage("GoogleログインにはFirebaseの設定が必要です。ゲストとしての利用は可能です。", true);
     return;
