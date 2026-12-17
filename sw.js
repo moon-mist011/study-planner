@@ -1,4 +1,4 @@
-const CACHE_NAME = "study-agile-v69";
+const CACHE_NAME = "study-agile-v70";
 const APP_FILES = [
   "./",
   "./index.html",

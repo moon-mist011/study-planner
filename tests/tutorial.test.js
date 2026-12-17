@@ -117,6 +117,10 @@ test("tutorial steps cover philosophy, registration, recording, colors and past"
   assert.ok(TUTORIAL_COLOR_LEGEND.length >= 3);
   assert.ok(TUTORIAL_FAQS.some((faq) => faq.question.includes("提出")));
   assert.ok(TUTORIAL_FAQS.some((faq) => faq.question.includes("繰り越し")));
+  const quizStep = TUTORIAL_STEPS.find((step) => step.id === "quiz");
+  assert.ok(quizStep.body.includes("Googleカレンダーに追加"));
+  assert.ok(TUTORIAL_FAQS.some((faq) => faq.question.includes("Googleカレンダー")
+    && faq.answer.includes("保存してカレンダーに追加")));
 });
 
 test("detects completion of each hands-on tutorial action", () => {
@@ -149,7 +153,7 @@ test("help and tour UI are wired into the menu and entry points", () => {
   assert.ok((appSource.match(/maybeOfferTutorial\(\);/g) || []).length >= 4);
   assert.match(cssSource, /\.tutorial-card \{[^}]*position: fixed;/);
   assert.match(cssSource, /\.tutorial-highlight \{[^}]*pointer-events: none;/);
-  assert.match(swSource, /study-agile-v69/);
+  assert.match(swSource, /study-agile-v70/);
   assert.match(swSource, /modules\/tutorial\.js/);
 });
 
