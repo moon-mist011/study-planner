@@ -2,7 +2,7 @@
 // state・今日の日付・計測中タイマーは引数で受け取り、DOMには触れない。
 // ダイアログ表示（最低量達成時の確認）は app.js 側に残す。
 
-import { isTaskMinimumAchieved } from "./state-model.js?v=70";
+import { isTaskMinimumAchieved } from "./state-model.js?v=71";
 
 function activeTimerSeconds(studyTimer, task, now) {
   return studyTimer?.taskId === task.id && studyTimer.startedAt

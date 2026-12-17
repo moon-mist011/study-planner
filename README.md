@@ -83,7 +83,7 @@
 - **フロントエンド**: フレームワークなしの HTML / CSS / JavaScript（ES Modules）。GitHub Pages で配信し、`main` へのpushがデプロイになります。
 - **認証・データベース**: Firebase Authentication（Googleログイン）と Cloud Firestore。プロジェクトは `study-planner-moon-mist`。
 - **PWA**: `manifest.json` と Service Worker（`sw.js`）によるオフラインキャッシュ。
-- **キャッシュ対策**: 静的ファイルはバージョン付きURL（`?v=70` のような形式）で読み込み、HTMLの `<meta name="app-version">` とJS側の `APP_VERSION` の不整合を検知して更新を促します。操作中・入力中は強制再読み込みせず、更新バナーを表示します。
+- **キャッシュ対策**: 静的ファイルはバージョン付きURL（`?v=71` のような形式）で読み込み、HTMLの `<meta name="app-version">` とJS側の `APP_VERSION` の不整合を検知して更新を促します。操作中・入力中は強制再読み込みせず、更新バナーを表示します。
 
 ### データ保存
 
@@ -150,7 +150,7 @@ GitHub Actionsでもpushとプルリクエストのたびに `npm ci` の後に�
 - `index.html` / `admin.html` の `<meta name="app-version">`
 - 各ファイル読み込みURLの `?v=`（新規モジュールのimportにも付ける）
 - `modules/app-version.js` の `APP_VERSION`
-- `sw.js` のキャッシュ名（`study-agile-v70` のような形式）
+- `sw.js` のキャッシュ名（`study-agile-v71` のような形式）
 
 READMEだけの変更ではバージョンを上げる必要はありません。
 
