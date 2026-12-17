@@ -2,7 +2,7 @@
 // 挙動は切り出し前と同一に保つ。state や DOM への直接参照は持たず、
 // 必要な依存（科目一覧・科目順序の取得関数）は引数で受け取る。
 
-import { formatDate } from "./date-utils.js?v=64";
+import { formatDate } from "./date-utils.js?v=65";
 
 export function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (character) => ({

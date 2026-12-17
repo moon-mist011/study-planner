@@ -1,6 +1,6 @@
-import { firebaseConfig } from "./firebase-config.js?v=64";
-import { initializeAnalytics } from "./modules/analytics.js?v=64";
-import { deleteFirestoreAccountData } from "./modules/account-data.js?v=64";
+import { firebaseConfig } from "./firebase-config.js?v=65";
+import { initializeAnalytics } from "./modules/analytics.js?v=65";
+import { deleteFirestoreAccountData } from "./modules/account-data.js?v=65";
 import {
   addMonths,
   dateKey,
@@ -10,7 +10,7 @@ import {
   getWeekStart,
   getWeekday,
   shiftDate,
-} from "./modules/date-utils.js?v=64";
+} from "./modules/date-utils.js?v=65";
 import {
   emptyState,
   MAX_PERIOD_COUNT,
@@ -39,15 +39,15 @@ import {
   shouldShowTaskInPast,
   shouldShowTaskInToday,
   getLapProgress,
-} from "./modules/state-model.js?v=64";
+} from "./modules/state-model.js?v=65";
 import {
   commitStudyRecordChanges,
   getStudyRecordDocuments,
   hydrateStudyRecords,
   syncStudyRecordDocuments,
   stripStudyRecords,
-} from "./modules/study-records.js?v=64";
-import { getDurationSeconds } from "./modules/study-time.js?v=64";
+} from "./modules/study-records.js?v=65";
+import { getDurationSeconds } from "./modules/study-time.js?v=65";
 import {
   addTaskActual,
   addTaskStudyTime,
@@ -65,7 +65,7 @@ import {
   reconcileMinimumCompletions,
   syncTaskProgress,
   uncompleteIfBelowMinimum,
-} from "./modules/record-logic.js?v=64";
+} from "./modules/record-logic.js?v=65";
 import {
   TUTORIAL_COLOR_LEGEND,
   TUTORIAL_FAQS,
@@ -89,10 +89,10 @@ import {
   tutorialNoTargetNote,
   tutorialSnapshot,
   tutorialStepIndexAfterRecord,
-} from "./modules/tutorial.js?v=64";
-import { hasAdminRole } from "./modules/admin-access.js?v=64";
-import { APP_VERSION, decideVersionAction } from "./modules/app-version.js?v=64";
-import { buildGoogleCalendarUrl } from "./modules/google-calendar.js?v=64";
+} from "./modules/tutorial.js?v=65";
+import { hasAdminRole } from "./modules/admin-access.js?v=65";
+import { APP_VERSION, decideVersionAction } from "./modules/app-version.js?v=65";
+import { buildGoogleCalendarUrl } from "./modules/google-calendar.js?v=65";
 import {
   compareGoalsByDeadlineAndSubject,
   compareTasksByDeadlineAndSubject,
@@ -105,7 +105,17 @@ import {
   getEventTypeLabel,
   getSubjectOrder,
   studyHeatLevel,
-} from "./modules/format.js?v=64";
+} from "./modules/format.js?v=65";
+import {
+  createSchedulePool,
+  findSchedulePool,
+  getSchedulePoolStart,
+  getScheduledQuizzes,
+  getSchedulesForDate,
+  hasScheduleTaskToday,
+  isScheduleComplete,
+  moveDueSchedulesToPools,
+} from "./modules/schedule-logic.js?v=65";
 
 const LEGACY_STORAGE_KEY = "study-agile-state-v1";
 const STORAGE_KEY_PREFIX = "study-agile-state-v1:";
@@ -999,7 +1009,7 @@ async function loadUserState(user) {
   authInitializing = false;
   setAuthenticatedView(true);
   setAuthMessage("同期済み");
-  const schedulesMoved = moveDueSchedulesToPools();
+  const schedulesMoved = moveDueSchedulesToPools(state, { createId, goalProgress });
   const pastTasksCompleted = completeAchievedPastTasks();
   const minimumCompletionsReconciled = reconcileMinimumCompletions(state, today);
   if (schedulesMoved || taskProgressReconciled || pastTasksCompleted || minimumCompletionsReconciled) saveState();
@@ -1047,7 +1057,7 @@ function handleAuthStateChange(user) {
       setAuthenticatedView(true);
       setAuthMessage("ゲスト利用中・このブラウザに保存");
       authInitializing = false;
-      const schedulesMoved = moveDueSchedulesToPools();
+      const schedulesMoved = moveDueSchedulesToPools(state, { createId, goalProgress });
       const pastTasksCompleted = completeAchievedPastTasks();
       const minimumCompletionsReconciled = reconcileMinimumCompletions(state, today);
       if (schedulesMoved || pastTasksCompleted || minimumCompletionsReconciled) saveState();
@@ -1063,7 +1073,7 @@ function handleAuthStateChange(user) {
       initializeAnnouncements(null);
       setAuthenticatedView(true);
       setAuthMessage("ゲスト利用中・このブラウザに保存");
-      const schedulesMoved = moveDueSchedulesToPools();
+      const schedulesMoved = moveDueSchedulesToPools(state, { createId, goalProgress });
       const pastTasksCompleted = completeAchievedPastTasks();
       const minimumCompletionsReconciled = reconcileMinimumCompletions(state, today);
       if (schedulesMoved || pastTasksCompleted || minimumCompletionsReconciled) saveState();
@@ -1313,7 +1323,7 @@ elements.guestSignInButton.addEventListener("click", () => {
     initializeAnnouncements(null);
     setAuthenticatedView(true);
     setAuthMessage("ゲスト利用中・このブラウザに保存");
-    const schedulesMoved = moveDueSchedulesToPools();
+    const schedulesMoved = moveDueSchedulesToPools(state, { createId, goalProgress });
     const pastTasksCompleted = completeAchievedPastTasks();
     const minimumCompletionsReconciled = reconcileMinimumCompletions(state, today);
     if (schedulesMoved || pastTasksCompleted || minimumCompletionsReconciled) saveState();
@@ -2014,7 +2024,7 @@ function scheduleEventRefresh() {
       selectedCalendarDate = currentDate;
       calendarMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
     }
-    const schedulesMoved = moveDueSchedulesToPools();
+    const schedulesMoved = moveDueSchedulesToPools(state, { createId, goalProgress });
     const pastTasksCompleted = completeAchievedPastTasks();
     const statusesReconciled = reconcileInPeriodStatuses(state.pools, state.tasks, today);
     const minimumCompletionsReconciled = reconcileMinimumCompletions(state, today);
@@ -2023,80 +2033,6 @@ function scheduleEventRefresh() {
     renderCalendar();
     scheduleEventRefresh();
   }, nextDay.getTime() - now.getTime() + 50);
-}
-
-function getSchedulePoolStart(dueDate) {
-  return getWeekStart(dueDate);
-}
-
-function findSchedulePool(schedule) {
-  const pools = state.pools.filter((pool) => schedule.sourceGoalId
-    ? pool.sourceGoalId === schedule.sourceGoalId
-    : pool.sourceQuizId === schedule.id);
-  return pools.find((pool) => pool.status === "active") || pools[0];
-}
-
-function isScheduleComplete(schedule) {
-  const pool = findSchedulePool(schedule);
-  return state.tasks.some((task) => task.completed
-    && (schedule.sourceGoalId
-      ? task.sourceGoalId === schedule.sourceGoalId || (pool && task.poolId === pool.id)
-      : task.quizId === schedule.id || (pool && task.poolId === pool.id)));
-}
-
-function hasScheduleTaskToday(schedule) {
-  const pool = findSchedulePool(schedule);
-  return state.tasks.some((task) => task.date === today
-    && (schedule.sourceGoalId
-      ? task.sourceGoalId === schedule.sourceGoalId || (pool && task.poolId === pool.id)
-      : task.quizId === schedule.id || (pool && task.poolId === pool.id)));
-}
-
-function createSchedulePool(schedule) {
-  if (findSchedulePool(schedule)) return false;
-  const goal = schedule.sourceGoalId
-    ? state.goals.find((item) => item.id === schedule.sourceGoalId)
-    : null;
-  const start = getSchedulePoolStart(schedule.date);
-  const title = schedule.title || (schedule.kind === "submission" ? "提出物" : "小テスト");
-  const pool = {
-    id: createId(),
-    ...(schedule.sourceGoalId ? { sourceGoalId: schedule.sourceGoalId } : { sourceQuizId: schedule.id }),
-    kind: schedule.kind,
-    eventId: schedule.eventId || goal?.eventId || "",
-    goalId: goal?.id || "",
-    goalTitle: goal?.title || "小テスト・提出物予定",
-    title,
-    subject: schedule.subject || goal?.subject || "",
-    unit: goal?.unit || (schedule.kind === "submission" ? (schedule.unit || "件") : "回"),
-    scope: schedule.scope || "",
-    scopeUnit: schedule.unit || "",
-    deadline: schedule.date,
-    start,
-    end: shiftDate(start, 6),
-    target: goal ? Math.max(1, goal.total * goal.laps - goalProgress(goal)) : 1,
-    completed: 0,
-    status: "active",
-    memo: "",
-  };
-  state.pools.push(pool);
-  state.tasks.filter((task) => !task.poolId && (schedule.sourceGoalId
-    ? task.sourceGoalId === schedule.sourceGoalId
-    : task.quizId === schedule.id)).forEach((task) => {
-    task.poolId = pool.id;
-  });
-  syncTaskProgress(state, pool.id);
-  return true;
-}
-
-function moveDueSchedulesToPools() {
-  let changed = false;
-  getScheduledQuizzes().forEach((schedule) => {
-    if (findSchedulePool(schedule)) return;
-    if (isScheduleComplete(schedule)) return;
-    changed = createSchedulePool(schedule) || changed;
-  });
-  return changed;
 }
 
 function renderEventCard(event, isInFutureList = false, subjectSection = "events") {
@@ -2162,24 +2098,6 @@ function renderGoalCard(goal) {
   </article>`;
 }
 
-function getScheduledQuizzes() {
-  const goalSubmissions = state.goals
-    .filter((goal) => goal.submissionDate)
-    .map((goal) => ({
-      sourceGoalId: goal.id,
-      kind: "submission",
-      title: goal.title,
-      subject: goal.subject,
-      date: goal.submissionDate,
-      deadline: goal.deadline || "",
-      scope: formatSubmissionDate(goal.submissionDate),
-      period: null,
-      eventId: goal.eventId,
-    }));
-  return [...state.quizzes, ...goalSubmissions]
-    .sort((a, b) => a.date.localeCompare(b.date) || (a.period || 99) - (b.period || 99));
-}
-
 // Googleカレンダーへの登録は任意。押すと入力済みの予定作成画面が開くだけで、
 // 保存するかどうかは開いた先でユーザーが決める。
 function googleCalendarLink(schedule, { className = "text-button" } = {}) {
@@ -2204,9 +2122,9 @@ function scheduleForCalendar(quiz) {
 
 function renderQuizCard(quiz, { past = false } = {}) {
   const event = state.events.find((item) => item.id === quiz.eventId);
-  const matchingPool = findSchedulePool(quiz);
-  const completedTask = isScheduleComplete(quiz);
-  const hasTodayTask = hasScheduleTaskToday(quiz);
+  const matchingPool = findSchedulePool(state, quiz);
+  const completedTask = isScheduleComplete(state, quiz);
+  const hasTodayTask = hasScheduleTaskToday(state, quiz, today);
   const overdueStage = past
     ? "none"
     : getScheduleOverdueStage(quiz, state.tasks, state.pools, today);
@@ -2239,28 +2157,12 @@ function renderQuizCard(quiz, { past = false } = {}) {
 function renderQuizzes() {
   // 日付の過ぎた小テストの予定カードは過去セクションへ移す。
   // 提出物は期限切れ未提出でもここに残すが、提出済みになったら過去へ移す。
-  const quizzes = getScheduledQuizzes()
+  const quizzes = getScheduledQuizzes(state)
     .filter((quiz) => !isPastQuizSchedule(quiz, today))
     .filter((quiz) => !isSubmittedSchedule(quiz, state.tasks, state.pools))
     .filter((quiz) => matchesSubjectFilter("quizzes", quiz.subject));
   elements.quizzesEmpty.hidden = quizzes.length > 0;
   elements.quizzes.innerHTML = quizzes.map((quiz) => renderQuizCard(quiz)).join("");
-}
-
-function getSchedulesForDate(date, subjectSection = "calendar") {
-  const events = state.events
-    .filter((event) => event.start && event.end && event.start <= date && event.end >= date)
-    .filter((event) => {
-      const subjects = getEventSubjects(event);
-      return !subjectFilters.get(subjectSection)?.size
-        || [...subjects].some((subject) => matchesSubjectFilter(subjectSection, subject));
-    })
-    .map((event) => ({ kind: "event", event }));
-  const quizzes = getScheduledQuizzes()
-    .filter((quiz) => quiz.date === date)
-    .filter((quiz) => matchesSubjectFilter(subjectSection, quiz.subject))
-    .map((quiz) => ({ kind: "quiz", quiz }));
-  return [...events, ...quizzes];
 }
 
 function renderMiniCalendar() {
@@ -2318,7 +2220,7 @@ function renderMiniCalendar() {
       ].filter(Boolean).join(" ");
       return `<span class="${classes}" style="grid-column:${startColumn}/${endColumn};grid-row:${lane + 1}" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</span>`;
     });
-    const submissionDates = new Set(getScheduledQuizzes()
+    const submissionDates = new Set(getScheduledQuizzes(state)
       .filter((quiz) => quiz.kind === "submission" && quiz.date >= weekStart && quiz.date <= weekEnd && quiz.date >= monthStart && quiz.date <= monthEnd)
       .filter((quiz) => matchesSubjectFilter("quizzes", quiz.subject))
       .map((quiz) => quiz.date));
@@ -2335,7 +2237,7 @@ function renderMiniCalendar() {
   elements.miniCalendarPopover.hidden = !miniCalendarSelectedDate;
   if (miniCalendarSelectedDate) {
     elements.miniCalendarAgendaTitle.textContent = formatDate(miniCalendarSelectedDate, { year: "numeric", month: "long", day: "numeric", weekday: "long" });
-    const schedules = getSchedulesForDate(miniCalendarSelectedDate, "quizzes");
+    const schedules = getSchedulesForDate(state, miniCalendarSelectedDate, "quizzes", { subjectFilters, matchesSubjectFilter, getEventSubjects });
     elements.miniCalendarAgenda.innerHTML = renderCalendarAgendaItems(schedules);
     elements.miniCalendarAgendaEmpty.hidden = schedules.length > 0;
   }
@@ -2363,7 +2265,7 @@ function renderCalendar() {
         cells.push('<span class="calendar-cell calendar-cell-empty" role="presentation"></span>');
         continue;
       }
-      const schedules = getSchedulesForDate(date, "calendar");
+      const schedules = getSchedulesForDate(state, date, "calendar", { subjectFilters, matchesSubjectFilter, getEventSubjects });
       const quizzes = schedules.filter((schedule) => schedule.kind === "quiz").map((schedule) => schedule.quiz);
       const isToday = date === today;
       const selected = date === selectedCalendarDate;
@@ -2513,7 +2415,7 @@ function renderStudyArchive() {
 
 function renderCalendarAgenda() {
   const date = selectedCalendarDate;
-  const schedules = getSchedulesForDate(date, "calendar");
+  const schedules = getSchedulesForDate(state, date, "calendar", { subjectFilters, matchesSubjectFilter, getEventSubjects });
   elements.calendarAgendaTitle.textContent = formatDate(date, { year: "numeric", month: "long", day: "numeric", weekday: "long" });
   elements.calendarAgendaEmpty.hidden = schedules.length > 0;
   elements.calendarAgenda.innerHTML = renderCalendarAgendaItems(schedules, true);
@@ -2573,11 +2475,11 @@ function canReturnTaskToPool(task) {
     const pool = state.pools.find((item) => item.id === task.poolId);
     return pool?.status === "active";
   }
-  const quiz = getScheduledQuizzes().find((item) => task.sourceGoalId
+  const quiz = getScheduledQuizzes(state).find((item) => task.sourceGoalId
     ? item.sourceGoalId === task.sourceGoalId
     : item.id === task.quizId);
   if (!quiz) return false;
-  const pool = findSchedulePool(quiz);
+  const pool = findSchedulePool(state, quiz);
   return !pool || pool.status === "active";
 }
 
@@ -3539,8 +3441,8 @@ document.addEventListener("click", (event) => {
   const addQuizTaskButton = event.target.closest("[data-add-quiz-task]");
   if (addQuizTaskButton) {
     const quiz = state.quizzes.find((item) => item.id === addQuizTaskButton.dataset.addQuizTask);
-    if (!quiz || hasScheduleTaskToday(quiz)) return;
-    const pool = findSchedulePool(quiz);
+    if (!quiz || hasScheduleTaskToday(state, quiz, today)) return;
+    const pool = findSchedulePool(state, quiz);
     state.tasks.push({
       id: createId(),
       quizId: quiz.id,
@@ -3563,12 +3465,12 @@ document.addEventListener("click", (event) => {
   const addSchedulePoolButton = event.target.closest("[data-add-schedule-pool]");
   if (addSchedulePoolButton) {
     const sourceId = addSchedulePoolButton.dataset.addSchedulePool;
-    const schedule = getScheduledQuizzes().find((item) => addSchedulePoolButton.dataset.scheduleSource === "goal"
+    const schedule = getScheduledQuizzes(state).find((item) => addSchedulePoolButton.dataset.scheduleSource === "goal"
       ? item.sourceGoalId === sourceId
       : item.id === sourceId);
     if (!schedule) return;
-    if (isScheduleComplete(schedule)) return;
-    if (createSchedulePool(schedule)) saveState();
+    if (isScheduleComplete(state, schedule)) return;
+    if (createSchedulePool(state, schedule, { createId, goalProgress })) saveState();
     return;
   }
   const duplicateQuizButton = event.target.closest("[data-duplicate-quiz]");
@@ -3923,7 +3825,7 @@ document.querySelector("#quiz-form").addEventListener("submit", (event) => {
   } else {
     state.quizzes.push(updatedQuiz);
   }
-  moveDueSchedulesToPools();
+  moveDueSchedulesToPools(state, { createId, goalProgress });
   const saved = saveStateAndClose(elements.quizDialog, form);
   if (!calendarUrl) return;
   if (!saved) {
@@ -4051,7 +3953,7 @@ goalForm.addEventListener("submit", (event) => {
   } else {
     state.goals.push(goal);
   }
-  moveDueSchedulesToPools();
+  moveDueSchedulesToPools(state, { createId, goalProgress });
   saveStateAndClose(elements.goalDialog, form);
 });
 
@@ -4565,7 +4467,7 @@ function returnTaskToPool(taskId) {
   if (!task || hasTaskProgress(task)) return;
   const pool = task.poolId ? state.pools.find((item) => item.id === task.poolId) : null;
   const schedule = !pool && (task.quizId || task.sourceGoalId)
-    ? getScheduledQuizzes().find((item) => task.sourceGoalId
+    ? getScheduledQuizzes(state).find((item) => task.sourceGoalId
       ? item.sourceGoalId === task.sourceGoalId
       : item.id === task.quizId)
     : null;
@@ -4573,7 +4475,7 @@ function returnTaskToPool(taskId) {
     if (!pool || pool.status !== "active") return;
   } else if (task.quizId || task.sourceGoalId) {
     if (!schedule) return;
-    const schedulePool = findSchedulePool(schedule);
+    const schedulePool = findSchedulePool(state, schedule);
     if (schedulePool && schedulePool.status !== "active") return;
   } else {
     return;
@@ -4600,24 +4502,24 @@ document.querySelector("#return-task-form").addEventListener("submit", (event) =
     return;
   }
   if (!pool && (task.quizId || task.sourceGoalId)) {
-    const schedule = getScheduledQuizzes().find((item) => task.sourceGoalId
+    const schedule = getScheduledQuizzes(state).find((item) => task.sourceGoalId
       ? item.sourceGoalId === task.sourceGoalId
       : item.id === task.quizId);
     if (!schedule) {
       showError(form, "戻し先の予定が見つかりません。");
       return;
     }
-    pool = findSchedulePool(schedule);
+    pool = findSchedulePool(state, schedule);
     if (pool && pool.status !== "active") {
       showError(form, "戻し先の週間プールが終了しています。");
       return;
     }
     if (!pool) {
-      if (!createSchedulePool(schedule)) {
+      if (!createSchedulePool(state, schedule, { createId, goalProgress })) {
         showError(form, "週間プールを作成できませんでした。");
         return;
       }
-      pool = findSchedulePool(schedule);
+      pool = findSchedulePool(state, schedule);
     }
   }
   if (!pool) {
@@ -5118,7 +5020,7 @@ function renderPastSection() {
 
   // 日付の過ぎた小テストは、タスク化されていないものも予定カードとして過去に表示する。
   // 既にタスクカードが過去に表示されている小テストは二重表示を避けて予定カードを出さない。
-  const pastQuizSchedules = getScheduledQuizzes()
+  const pastQuizSchedules = getScheduledQuizzes(state)
     .filter((quiz) => isPastQuizSchedule(quiz, today))
     .filter((quiz) => matchesSubjectFilter("past", quiz.subject))
     .filter((quiz) => !scheduleTasks.some((task) => task.quizId === quiz.id
@@ -5127,7 +5029,7 @@ function renderPastSection() {
 
   // 提出済み提出物は予定一覧から外れる。タスクカードが既に過去に出ていれば
   // 二重表示を避け、期限前提出などでタスクが過去に出ない場合だけ予定カードで拾う。
-  const pastSubmittedSchedules = getScheduledQuizzes()
+  const pastSubmittedSchedules = getScheduledQuizzes(state)
     .filter((quiz) => isSubmittedSchedule(quiz, state.tasks, state.pools))
     .filter((quiz) => matchesSubjectFilter("past", quiz.subject))
     .filter((quiz) => !scheduleTasks.some((task) => {
