@@ -1,6 +1,6 @@
-import { firebaseConfig } from "./firebase-config.js?v=60";
-import { hasAdminRole } from "./modules/admin-access.js?v=60";
-import { validateAnnouncement, validatePlanTemplate } from "./modules/admin-content.js?v=60";
+import { firebaseConfig } from "./firebase-config.js?v=61";
+import { hasAdminRole } from "./modules/admin-access.js?v=61";
+import { validateAnnouncement, validatePlanTemplate } from "./modules/admin-content.js?v=61";
 
 const FIREBASE_VERSION = "11.10.0";
 const statusElement = document.querySelector("#admin-status");

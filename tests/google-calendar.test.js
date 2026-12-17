@@ -1,0 +1,108 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { buildGoogleCalendarUrl} from "../modules/google-calendar.js";
+
+function parse(url) {
+const parsed = new URL(url);
+return {
+origin: parsed.origin,
+pathname: parsed.pathname,
+action: parsed.searchParams.get("action"),
+text: parsed.searchParams.get("text"),
+dates: parsed.searchParams.get("dates"),
+details: parsed.searchParams.get("details"),
+};
+}
+
+test("builds an all-day template URL for a quiz with its period in details", () => {
+const result = parse(buildGoogleCalendarUrl({
+kind: "quiz",
+title: "数学",
+subject: "数学",
+date: "2026-12-20",
+period: 3,
+scope: "教科書 p.40〜55",
+eventTitle: "期末テスト",
+}));
+assert.equal(result.origin, "https://calendar.google.com");
+assert.equal(result.pathname, "/calendar/render");
+assert.equal(result.action, "TEMPLATE");
+assert.equal(result.text, "数学");
+// 終日予定の終了日は翌日（排他的）。
+assert.equal(result.dates, "20261220/20261221");
+assert.match(result.details, /科目: 数学/);
+assert.match(result.details, /イベント: 期末テスト/);
+assert.match(result.details, /校時: 3校時/);
+assert.match(result.details, /範囲: 教科書 p\.40〜55/);
+assert.match(result.details, /Study Planner: https:\/\/moon-mist011\.github\.io\/study-planner\//);
+});
+
+test("builds an all-day template URL for a submission on its submission date", () => {
+const result = parse(buildGoogleCalendarUrl({
+kind: "submission",
+title: "英語レポート",
+subject: "英語",
+date: "2026-12-31",
+}));
+assert.equal(result.text, "英語レポート");
+// 年をまたいでも終了日は翌日になる。
+assert.equal(result.dates, "20261231/20270101");
+assert.match(result.details, /提出日: 2026年12月31日/);
+assert.doesNotMatch(result.details, /期限日:/);
+});
+
+test("notes the deadline in details when it differs from the submission date", () => {
+const result = parse(buildGoogleCalendarUrl({
+kind: "submission",
+title: "英語レポート",
+subject: "英語",
+date: "2026-12-20",
+deadline: "2026-12-18",
+memo: "A4で2枚",
+}));
+assert.equal(result.dates, "20261220/20261221");
+assert.match(result.details, /提出日: 2026年12月20日/);
+assert.match(result.details, /期限日: 2026年12月18日/);
+assert.match(result.details, /メモ: A4で2枚/);
+});
+
+test("does not repeat the deadline when it matches the submission date", () => {
+const result = parse(buildGoogleCalendarUrl({
+kind: "submission",
+title: "英語レポート",
+date: "2026-12-20",
+deadline: "2026-12-20",
+}));
+assert.doesNotMatch(result.details, /期限日:/);
+});
+
+test("URL-encodes titles and details with special characters", () => {
+const url = buildGoogleCalendarUrl({
+kind: "quiz",
+title: "数学 & 理科 #1",
+subject: "数学",
+date: "2026-12-20",
+scope: "範囲: 50% + 応用?",
+});
+assert.ok(!url.includes("数学 & 理科"));
+const result = parse(url);
+assert.equal(result.text, "数学 & 理科 #1");
+assert.match(result.details, /範囲: 範囲: 50% \+ 応用\?/);
+});
+
+test("falls back to the subject or kind label when the title is empty", () => {
+assert.equal(
+parse(buildGoogleCalendarUrl({ kind: "quiz", title: "", subject: "国語", date: "2026-12-20"})).text,
+"国語",
+);
+assert.equal(
+parse(buildGoogleCalendarUrl({ kind: "submission", date: "2026-12-20"})).text,
+"提出物",
+);
+});
+
+test("returns null when the date is missing or malformed", () => {
+assert.equal(buildGoogleCalendarUrl({ kind: "quiz", title: "数学"}), null);
+assert.equal(buildGoogleCalendarUrl({ kind: "quiz", title: "数学", date: "2026/12/20"}), null);
+assert.equal(buildGoogleCalendarUrl(null), null);
+});

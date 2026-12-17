@@ -1,6 +1,6 @@
-import { firebaseConfig } from "./firebase-config.js?v=60";
-import { initializeAnalytics } from "./modules/analytics.js?v=60";
-import { deleteFirestoreAccountData } from "./modules/account-data.js?v=60";
+import { firebaseConfig } from "./firebase-config.js?v=61";
+import { initializeAnalytics } from "./modules/analytics.js?v=61";
+import { deleteFirestoreAccountData } from "./modules/account-data.js?v=61";
 import {
   addMonths,
   dateKey,
@@ -10,7 +10,7 @@ import {
   getWeekStart,
   getWeekday,
   shiftDate,
-} from "./modules/date-utils.js?v=60";
+} from "./modules/date-utils.js?v=61";
 import {
   emptyState,
   MAX_PERIOD_COUNT,
@@ -39,15 +39,15 @@ import {
   shouldShowTaskInPast,
   shouldShowTaskInToday,
   getLapProgress,
-} from "./modules/state-model.js?v=60";
+} from "./modules/state-model.js?v=61";
 import {
   commitStudyRecordChanges,
   getStudyRecordDocuments,
   hydrateStudyRecords,
   syncStudyRecordDocuments,
   stripStudyRecords,
-} from "./modules/study-records.js?v=60";
-import { getDurationSeconds } from "./modules/study-time.js?v=60";
+} from "./modules/study-records.js?v=61";
+import { getDurationSeconds } from "./modules/study-time.js?v=61";
 import {
   TUTORIAL_COLOR_LEGEND,
   TUTORIAL_FAQS,
@@ -71,9 +71,10 @@ import {
   tutorialNoTargetNote,
   tutorialSnapshot,
   tutorialStepIndexAfterRecord,
-} from "./modules/tutorial.js?v=60";
-import { hasAdminRole } from "./modules/admin-access.js?v=60";
-import { APP_VERSION, decideVersionAction } from "./modules/app-version.js?v=60";
+} from "./modules/tutorial.js?v=61";
+import { hasAdminRole } from "./modules/admin-access.js?v=61";
+import { APP_VERSION, decideVersionAction } from "./modules/app-version.js?v=61";
+import { buildGoogleCalendarUrl } from "./modules/google-calendar.js?v=61";
 
 const LEGACY_STORAGE_KEY = "study-agile-state-v1";
 const STORAGE_KEY_PREFIX = "study-agile-state-v1:";
@@ -2234,6 +2235,28 @@ function getScheduledQuizzes() {
     .sort((a, b) => a.date.localeCompare(b.date) || (a.period || 99) - (b.period || 99));
 }
 
+// Googleカレンダーへの登録は任意。押すと入力済みの予定作成画面が開くだけで、
+// 保存するかどうかは開いた先でユーザーが決める。
+function googleCalendarLink(schedule, { className = "text-button" } = {}) {
+  const url = buildGoogleCalendarUrl(schedule);
+  if (!url) return "";
+  const label = `${schedule.title || "予定"}をGoogleカレンダーに追加`;
+  return `<a class="${className}" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHtml(label)}" title="Googleカレンダーの予定作成画面を開きます。登録するかどうかは自由です">Googleカレンダーに追加</a>`;
+}
+
+function scheduleForCalendar(quiz) {
+  const event = state.events.find((item) => item.id === quiz.eventId);
+  if (!quiz.sourceGoalId) return { ...quiz, eventTitle: event?.title || "" };
+  const goal = state.goals.find((item) => item.id === quiz.sourceGoalId);
+  return {
+    ...quiz,
+    // 予定カード用の scope は「提出日 …」表示文字列なので、長期計画側の範囲・メモを使う。
+    scope: goal?.scope || "",
+    memo: goal?.memo || "",
+    eventTitle: event?.title || "",
+  };
+}
+
 function renderQuizCard(quiz, { past = false } = {}) {
   const event = state.events.find((item) => item.id === quiz.eventId);
   const matchingPool = findSchedulePool(quiz);
@@ -2246,11 +2269,13 @@ function renderQuizCard(quiz, { past = false } = {}) {
   const poolButton = past || matchingPool || completedTask
     ? ""
     : `<button class="text-button" type="button" data-add-schedule-pool="${escapeHtml(quiz.sourceGoalId || quiz.id)}" data-schedule-source="${quiz.sourceGoalId ? "goal" : "quiz"}">週間プールへ</button>`;
+  const calendarLink = past ? "" : googleCalendarLink(scheduleForCalendar(quiz));
   const actions = quiz.sourceGoalId
-    ? `${poolButton}<button class="text-button icon-action" type="button" data-edit-goal="${escapeHtml(quiz.sourceGoalId)}" aria-label="長期計画を編集" title="編集">${ICONS.edit}</button>`
+    ? `${poolButton}${calendarLink}<button class="text-button icon-action" type="button" data-edit-goal="${escapeHtml(quiz.sourceGoalId)}" aria-label="長期計画を編集" title="編集">${ICONS.edit}</button>`
     : `<button class="text-button icon-action" type="button" data-edit-quiz="${escapeHtml(quiz.id)}" aria-label="予定を編集" title="編集">${ICONS.edit}</button>
        ${poolButton}
        ${past || completedTask || hasTodayTask ? "" : `<button class="text-button" type="button" data-add-quiz-task="${escapeHtml(quiz.id)}">今日のToDoへ</button>`}
+       ${calendarLink}
        <button class="text-button icon-action" type="button" data-duplicate-quiz="${escapeHtml(quiz.id)}" aria-label="予定を複製" title="複製">${ICONS.copy}</button>
        <button class="text-button icon-action delete-button" type="button" data-delete-quiz="${escapeHtml(quiz.id)}" aria-label="予定を削除" title="削除">${ICONS.trash}</button>`;
   return `<article class="quiz-card${completedTask ? " completed" : ""}${overdueStage === "submission" ? " submission-overdue" : overdueStage === "deadline" ? " submission-deadline-overdue" : ""}">
@@ -2989,7 +3014,7 @@ function openDialog(dialog) {
     delete form.dataset.editId;
     if (dialog === elements.taskDialog) setDailyTaskFields(form, false);
     const heading = form.querySelector(".modal-heading h2");
-    const submit = form.querySelector('[type="submit"]');
+    const submit = form.querySelector('[data-primary-submit]') || form.querySelector('[type="submit"]');
     if (heading) {
       heading.dataset.defaultText ||= heading.textContent;
       heading.textContent = heading.dataset.defaultText;
@@ -3071,7 +3096,7 @@ function openEditDialog(dialog, record, heading, submitLabel) {
   const form = dialog.querySelector("form");
   form.dataset.editId = record.id;
   form.querySelector(".modal-heading h2").textContent = heading;
-  form.querySelector('[type="submit"]').textContent = submitLabel;
+  (form.querySelector('[data-primary-submit]') || form.querySelector('[type="submit"]')).textContent = submitLabel;
   return form;
 }
 
@@ -3924,9 +3949,22 @@ document.querySelector("#quiz-form").addEventListener("submit", (event) => {
     return;
   }
   const updatedQuiz = { id: form.dataset.editId || createId(), kind, title, subject, date, scope, unit, period, eventId: associatedEvent?.id || "" };
+  // 「保存してカレンダーに追加」の場合だけ、検証を通った後に空タブを開いておく。
+  // 保存が終わってから開くとポップアップブロックに掛かりやすいためで、
+  // 検証エラー時はここに来ないのでタブは開かない。
+  const wantsCalendar = Boolean(event.submitter?.hasAttribute("data-quiz-save-calendar"));
+  const calendarUrl = wantsCalendar
+    ? buildGoogleCalendarUrl({ ...updatedQuiz, eventTitle: associatedEvent?.title || "" })
+    : null;
+  let calendarTab = null;
+  if (calendarUrl) {
+    calendarTab = window.open("", "_blank");
+    if (calendarTab) calendarTab.opener = null;
+  }
   if (form.dataset.editId) {
     const index = state.quizzes.findIndex((quiz) => quiz.id === form.dataset.editId);
     if (index < 0) {
+      calendarTab?.close();
       showError(form, "編集する予定が見つかりません。");
       return;
     }
@@ -3956,7 +3994,17 @@ document.querySelector("#quiz-form").addEventListener("submit", (event) => {
     state.quizzes.push(updatedQuiz);
   }
   moveDueSchedulesToPools();
-  saveStateAndClose(elements.quizDialog, form);
+  const saved = saveStateAndClose(elements.quizDialog, form);
+  if (!calendarUrl) return;
+  if (!saved) {
+    calendarTab?.close();
+    return;
+  }
+  if (calendarTab) {
+    calendarTab.location.href = calendarUrl;
+  } else {
+    showToast("保存しました。Googleカレンダーの画面を開けなかったため、予定カードの「Googleカレンダーに追加」から追加してください。");
+  }
 });
 
 const eventForm = document.querySelector("#event-form");
@@ -4627,7 +4675,10 @@ function openQuizDetails(quiz) {
     { label: "範囲", value: quiz.scope || "" },
     { label: "単位", value: quiz.unit || "" },
     { label: "イベント", value: event?.title || "" },
-  ]);
+  ], googleCalendarLink(
+    { ...quiz, eventTitle: event?.title || "" },
+    { className: "button button-secondary button-small" },
+  ));
 }
 
 function openGoalDetails(goal) {
@@ -4652,15 +4703,31 @@ function openGoalDetails(goal) {
     details.push({ label: "提出日", value: formatDetailDate(goal.submissionDate) });
   }
   details.push({ label: "メモ", value: goal.memo || "" });
-  openRecordDetails("長期計画の詳細", details);
+  // 提出日がある長期計画は提出物としてGoogleカレンダーへ追加できる。
+  const calendarLink = goal.submissionDate
+    ? googleCalendarLink({
+      kind: "submission",
+      title: goal.title,
+      subject: goal.subject,
+      date: goal.submissionDate,
+      deadline: goal.deadline || "",
+      scope: goal.scope || "",
+      memo: goal.memo || "",
+      eventTitle: event?.title || "",
+    }, { className: "button button-secondary button-small" })
+    : "";
+  openRecordDetails("長期計画の詳細", details, calendarLink);
 }
 
-function openRecordDetails(title, details) {
+function openRecordDetails(title, details, actionHtml = "") {
   document.querySelector("#task-details-title").textContent = title;
   document.querySelector("#task-details-content").innerHTML = details
     .filter(({ value }) => value !== "" && value !== null && value !== undefined)
     .map(({ label, value }) => `<div class="record-detail-row"><dt>${escapeHtml(label)}</dt><dd><pre>${escapeHtml(value)}</pre></dd></div>`)
     .join("");
+  const actions = document.querySelector("#task-details-actions");
+  actions.innerHTML = actionHtml;
+  actions.hidden = !actionHtml;
   document.querySelector("#task-details-memo-form").hidden = true;
   elements.taskDetailsDialog.showModal();
 }

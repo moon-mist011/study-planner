@@ -189,6 +189,8 @@ h2 { margin: 0; font-size: 18px; letter-spacing: -.35px; }
 .icon-action.delete-button:hover { background: #eff6ff; }
 .delete-button { color: #4273b8; }
 .text-button:hover, .text-link:hover { text-decoration: underline; }
+a.text-button { text-decoration: none; }
+a.button { display: inline-flex; align-items: center; text-decoration: none; }
 .text-button:disabled { color: #b0b4b9; cursor: default; text-decoration: none; }
 .task-card { display: block; padding: 13px 15px; }
 .task-card-summary { display: flex; min-width: 0; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
@@ -415,7 +417,7 @@ button.calendar-cell:hover { background: #f6f8fa; }
 .task-outcome .modal-actions { margin: 0; }
 .form-error { display: none; margin: 0; color: #4273b8; font-size: 11px; }
 .form-error.visible { display: block; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
+.modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 2px; }
 .quick-amounts { display: flex; gap: 8px; margin-top: 8px; }
 .quick-amounts button { min-width: 52px; min-height: 44px; border: 1px solid #dce1e9; border-radius: 7px; color: var(--blue); background: #f3f5f8; font-size: 11px; font-weight: 600; }
 .quick-amounts button:hover { background: #e8edf3; }
