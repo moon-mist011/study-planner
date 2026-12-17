@@ -25,6 +25,7 @@ import {
   shouldShowTaskInPast,
   shouldShowTaskInToday,
 } from "../modules/state-model.js";
+import { commitTaskRecord } from "../modules/record-logic.js";
 
 test("merges guest planner data into an account without replacing unrelated cloud items", () => {
   const accountState = {
@@ -200,7 +201,7 @@ test("daily todo completion choice is only triggered by the card completion butt
   assert.match(htmlSource, /data-daily-complete-choice="complete">完了/);
   assert.match(appSource, /dailyTodoCompletedDates\.includes\(today\)/);
   assert.ok(recordSubmit);
-  assert.match(recordSubmit, /commitTaskRecord\(task\.id, actual\)/);
+  assert.match(recordSubmit, /commitTaskRecord\(state, task\.id, actual, today\)/);
   assert.doesNotMatch(recordSubmit, /dailyCompleteDialog|task-outcome|pendingTaskRecord/);
   assert.doesNotMatch(htmlSource, /data-task-outcome/);
   assert.match(appSource, /if \(task\.dailyTodo\) \{\s*openDialog\(elements\.dailyCompleteDialog\)/);
@@ -247,11 +248,23 @@ test("calendar amount markers require a non-daily task to meet its minimum", () 
 });
 
 test("recording a daily todo does not update its completion dates", () => {
-  const appSource = readFileSync(new URL("../app.js", import.meta.url), "utf8");
-  const recordCommit = appSource.match(/function commitTaskRecord\(taskId, amount\) \{[\s\S]*?\n\}/)?.[0];
+  const task = {
+    id: "daily-1",
+    dailyTodo: true,
+    date: "2026-12-01",
+    minimum: 0,
+    actual: 0,
+    completed: false,
+    dailyTodoCompletedDates: ["2026-12-02"],
+    studyLogs: [],
+  };
+  const state = { goals: [], pools: [], tasks: [task] };
 
-  assert.ok(recordCommit);
-  assert.doesNotMatch(recordCommit, /dailyTodoCompletedDates/);
+  commitTaskRecord(state, task.id, 3, "2026-12-17");
+
+  assert.equal(task.actual, 3);
+  assert.deepEqual(task.dailyTodoCompletedDates, ["2026-12-02"]);
+  assert.deepEqual(task.studyLogs, [{ date: "2026-12-01", seconds: 0, amount: 3 }]);
 });
 
 test("recognizes submission tasks created from either a linked pool or a long-term goal", () => {
@@ -601,7 +614,7 @@ function closedPoolPairState() {
   };
 }
 
-// syncTaskProgress（app.js）と同じ集計: プール完了量はタスク actual 合計、
+// syncTaskProgress（record-logic.js）と同じ集計: プール完了量はタスク actual 合計、
 // 長期計画完了量は関連プールの完了量合計（上限あり）。
 function goalCompletedFromTasks(state) {
   return Math.min(
