@@ -355,6 +355,47 @@ test("distributeTotal adds increases to the first entry and subtracts in order",
   assert.deepEqual(distributeTotal([], 10), []);
 });
 
-test("completeAchievedPastTasks remains a no-op", () => {
-  assert.equal(completeAchievedPastTasks(), false);
+test("past tasks that reached the minimum are completed automatically", () => {
+  const yesterday = "2026-12-16";
+  const achievedPast = makeTask({
+    id: "achieved-past", date: yesterday,
+    studyLogs: [{ date: yesterday, seconds: 0, amount: 5 }],
+  });
+  const exactlyPast = makeTask({
+    id: "exactly-past", date: yesterday,
+    studyLogs: [{ date: yesterday, seconds: 0, amount: 3 }],
+  });
+  const belowPast = makeTask({
+    id: "below-past", date: yesterday,
+    studyLogs: [{ date: yesterday, seconds: 0, amount: 2 }],
+  });
+  const achievedToday = makeTask({
+    id: "achieved-today",
+    studyLogs: [{ date: TODAY, seconds: 0, amount: 5 }],
+  });
+  const noMinimumPast = makeTask({
+    id: "no-minimum-past", date: yesterday, minimum: 0,
+    studyLogs: [{ date: yesterday, seconds: 0, amount: 5 }],
+  });
+  const dailyPast = makeTask({
+    id: "daily-past", date: yesterday, dailyTodo: true, minimum: 0,
+    studyLogs: [{ date: yesterday, seconds: 0, amount: 5 }],
+  });
+  const state = makeState({
+    tasks: [achievedPast, exactlyPast, belowPast, achievedToday, noMinimumPast, dailyPast],
+  });
+
+  assert.equal(completeAchievedPastTasks(state, TODAY), true);
+  // 昨日・最低量超過／ちょうど達成 → 完了扱い
+  assert.equal(achievedPast.completed, true);
+  assert.equal(exactlyPast.completed, true);
+  // 最低量未達の過去タスクは未完了のまま
+  assert.equal(belowPast.completed, false);
+  // 当日は対象外（完了選択ポップアップの仕様を維持）
+  assert.equal(achievedToday.completed, false);
+  // 最低量なし・日々のToDoは対象外
+  assert.equal(noMinimumPast.completed, false);
+  assert.equal(dailyPast.completed, false);
+  // 2回目は変更なし
+  assert.equal(completeAchievedPastTasks(state, TODAY), false);
 });

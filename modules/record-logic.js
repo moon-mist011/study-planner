@@ -2,7 +2,7 @@
 // state・今日の日付・計測中タイマーは引数で受け取り、DOMには触れない。
 // ダイアログ表示（最低量達成時の確認）は app.js 側に残す。
 
-import { isTaskMinimumAchieved } from "./state-model.js?v=69";
+import { isTaskMinimumAchieved } from "./state-model.js?v=70";
 
 function activeTimerSeconds(studyTimer, task, now) {
   return studyTimer?.taskId === task.id && studyTimer.startedAt
@@ -133,8 +133,23 @@ export function addTaskStudyTime(task, seconds, today) {
   });
 }
 
-export function completeAchievedPastTasks() {
-  return false;
+// 日付が過ぎたタスクは、最低量を達成していれば完了扱いにする。
+// 当日のタスクは対象外（最低量到達時に完了扱いにするか選べる仕様を維持）。
+// 最低量が設定されていないタスク（日々のToDo・予定由来タスク等）も対象外。
+export function completeAchievedPastTasks(state, today) {
+  if (!state || !Array.isArray(state.tasks) || !today) return false;
+  let changed = false;
+  state.tasks.forEach((task) => {
+    if (task.dailyTodo || task.completed || task.status === "closed") return;
+    if (!task.date || task.date >= today) return;
+    if (!(Number(task.minimum || 0) > 0)) return;
+    const amount = getTaskStudyRecordOnDate(task, task.date).amount;
+    if (isTaskMinimumAchieved(task, amount)) {
+      task.completed = true;
+      changed = true;
+    }
+  });
+  return changed;
 }
 
 export function getStudyRecordGroup(state, taskId, date, studyTimer = null, now) {

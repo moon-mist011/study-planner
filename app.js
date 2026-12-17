@@ -1,6 +1,6 @@
-import { firebaseConfig } from "./firebase-config.js?v=69";
-import { initializeAnalytics } from "./modules/analytics.js?v=69";
-import { deleteFirestoreAccountData } from "./modules/account-data.js?v=69";
+import { firebaseConfig } from "./firebase-config.js?v=70";
+import { initializeAnalytics } from "./modules/analytics.js?v=70";
+import { deleteFirestoreAccountData } from "./modules/account-data.js?v=70";
 import {
   addMonths,
   dateKey,
@@ -10,7 +10,7 @@ import {
   getWeekStart,
   getWeekday,
   shiftDate,
-} from "./modules/date-utils.js?v=69";
+} from "./modules/date-utils.js?v=70";
 import {
   emptyState,
   MAX_PERIOD_COUNT,
@@ -39,15 +39,15 @@ import {
   shouldShowTaskInPast,
   shouldShowTaskInToday,
   getLapProgress,
-} from "./modules/state-model.js?v=69";
+} from "./modules/state-model.js?v=70";
 import {
   commitStudyRecordChanges,
   getStudyRecordDocuments,
   hydrateStudyRecords,
   syncStudyRecordDocuments,
   stripStudyRecords,
-} from "./modules/study-records.js?v=69";
-import { getDurationSeconds } from "./modules/study-time.js?v=69";
+} from "./modules/study-records.js?v=70";
+import { getDurationSeconds } from "./modules/study-time.js?v=70";
 import {
   addTaskActual,
   addTaskStudyTime,
@@ -65,7 +65,7 @@ import {
   reconcileMinimumCompletions,
   syncTaskProgress,
   uncompleteIfBelowMinimum,
-} from "./modules/record-logic.js?v=69";
+} from "./modules/record-logic.js?v=70";
 import {
   TUTORIAL_COLOR_LEGEND,
   TUTORIAL_FAQS,
@@ -89,10 +89,10 @@ import {
   tutorialNoTargetNote,
   tutorialSnapshot,
   tutorialStepIndexAfterRecord,
-} from "./modules/tutorial.js?v=69";
-import { hasAdminRole } from "./modules/admin-access.js?v=69";
-import { APP_VERSION, decideVersionAction } from "./modules/app-version.js?v=69";
-import { buildGoogleCalendarUrl } from "./modules/google-calendar.js?v=69";
+} from "./modules/tutorial.js?v=70";
+import { hasAdminRole } from "./modules/admin-access.js?v=70";
+import { APP_VERSION, decideVersionAction } from "./modules/app-version.js?v=70";
+import { buildGoogleCalendarUrl } from "./modules/google-calendar.js?v=70";
 import {
   compareGoalsByDeadlineAndSubject,
   compareTasksByDeadlineAndSubject,
@@ -105,7 +105,7 @@ import {
   getEventTypeLabel,
   getSubjectOrder,
   studyHeatLevel,
-} from "./modules/format.js?v=69";
+} from "./modules/format.js?v=70";
 import {
   createSchedulePool,
   findSchedulePool,
@@ -115,7 +115,7 @@ import {
   hasScheduleTaskToday,
   isScheduleComplete,
   moveDueSchedulesToPools,
-} from "./modules/schedule-logic.js?v=69";
+} from "./modules/schedule-logic.js?v=70";
 import {
   canReturnTaskToPool,
   classifyPastTasks,
@@ -126,7 +126,7 @@ import {
   selectPastPools,
   selectPastQuizSchedules,
   selectPastSubmittedSchedules,
-} from "./modules/placement.js?v=69";
+} from "./modules/placement.js?v=70";
 import {
   applyReturnPoolToSource,
   applyReturnTaskToPool,
@@ -136,7 +136,7 @@ import {
   getPoolRemaining,
   resolveReturnTaskPool,
   selectCarryOverdueTasks,
-} from "./modules/pool-operations.js?v=69";
+} from "./modules/pool-operations.js?v=70";
 import {
   buildAdminNotificationCardHtml,
   buildAnnouncementCardHtml,
@@ -149,12 +149,12 @@ import {
   getReadAdminNotificationIds,
   sortAdminNotifications,
   sortAnnouncements,
-} from "./modules/admin-content.js?v=69";
+} from "./modules/admin-content.js?v=70";
 import {
   getAccountLoadErrorMessage,
   getGoogleSignInErrorMessage,
   isFirebaseConfigured,
-} from "./modules/auth-messages.js?v=69";
+} from "./modules/auth-messages.js?v=70";
 
 const LEGACY_STORAGE_KEY = "study-agile-state-v1";
 const STORAGE_KEY_PREFIX = "study-agile-state-v1:";
@@ -948,7 +948,7 @@ async function loadUserState(user) {
   setAuthenticatedView(true);
   setAuthMessage("同期済み");
   const schedulesMoved = moveDueSchedulesToPools(state, { createId, goalProgress });
-  const pastTasksCompleted = completeAchievedPastTasks();
+  const pastTasksCompleted = completeAchievedPastTasks(state, today);
   const minimumCompletionsReconciled = reconcileMinimumCompletions(state, today);
   if (schedulesMoved || taskProgressReconciled || pastTasksCompleted || minimumCompletionsReconciled) saveState();
   else render();
@@ -996,7 +996,7 @@ function handleAuthStateChange(user) {
       setAuthMessage("ゲスト利用中・このブラウザに保存");
       authInitializing = false;
       const schedulesMoved = moveDueSchedulesToPools(state, { createId, goalProgress });
-      const pastTasksCompleted = completeAchievedPastTasks();
+      const pastTasksCompleted = completeAchievedPastTasks(state, today);
       const minimumCompletionsReconciled = reconcileMinimumCompletions(state, today);
       if (schedulesMoved || pastTasksCompleted || minimumCompletionsReconciled) saveState();
       else render();
@@ -1012,7 +1012,7 @@ function handleAuthStateChange(user) {
       setAuthenticatedView(true);
       setAuthMessage("ゲスト利用中・このブラウザに保存");
       const schedulesMoved = moveDueSchedulesToPools(state, { createId, goalProgress });
-      const pastTasksCompleted = completeAchievedPastTasks();
+      const pastTasksCompleted = completeAchievedPastTasks(state, today);
       const minimumCompletionsReconciled = reconcileMinimumCompletions(state, today);
       if (schedulesMoved || pastTasksCompleted || minimumCompletionsReconciled) saveState();
       else render();
@@ -1262,7 +1262,7 @@ elements.guestSignInButton.addEventListener("click", () => {
     setAuthenticatedView(true);
     setAuthMessage("ゲスト利用中・このブラウザに保存");
     const schedulesMoved = moveDueSchedulesToPools(state, { createId, goalProgress });
-    const pastTasksCompleted = completeAchievedPastTasks();
+    const pastTasksCompleted = completeAchievedPastTasks(state, today);
     const minimumCompletionsReconciled = reconcileMinimumCompletions(state, today);
     if (schedulesMoved || pastTasksCompleted || minimumCompletionsReconciled) saveState();
     else render();
@@ -1963,7 +1963,7 @@ function scheduleEventRefresh() {
       calendarMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
     }
     const schedulesMoved = moveDueSchedulesToPools(state, { createId, goalProgress });
-    const pastTasksCompleted = completeAchievedPastTasks();
+    const pastTasksCompleted = completeAchievedPastTasks(state, today);
     const statusesReconciled = reconcileInPeriodStatuses(state.pools, state.tasks, today);
     const minimumCompletionsReconciled = reconcileMinimumCompletions(state, today);
     if (schedulesMoved || pastTasksCompleted || statusesReconciled || minimumCompletionsReconciled) saveState();
