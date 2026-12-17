@@ -3,12 +3,12 @@
 // 前々週以前のプールは過去セクションへ、期限切れは2段階色（判定自体は
 // state-model.js の getTaskOverdueStage 等）。
 
-import { findSchedulePool, getScheduledQuizzes } from "./schedule-logic.js?v=66";
+import { findSchedulePool, getScheduledQuizzes } from "./schedule-logic.js?v=67";
 import {
   getPoolDisplayPlacement,
   isPastQuizSchedule,
   isSubmittedSchedule,
-} from "./state-model.js?v=66";
+} from "./state-model.js?v=67";
 
 export function hasTaskProgress(task, studyTimer) {
   return task.completed || Number(task.actual || 0) > 0 || Number(task.studySeconds || 0) > 0

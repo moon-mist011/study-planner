@@ -1,6 +1,6 @@
-import { firebaseConfig } from "./firebase-config.js?v=66";
-import { initializeAnalytics } from "./modules/analytics.js?v=66";
-import { deleteFirestoreAccountData } from "./modules/account-data.js?v=66";
+import { firebaseConfig } from "./firebase-config.js?v=67";
+import { initializeAnalytics } from "./modules/analytics.js?v=67";
+import { deleteFirestoreAccountData } from "./modules/account-data.js?v=67";
 import {
   addMonths,
   dateKey,
@@ -10,7 +10,7 @@ import {
   getWeekStart,
   getWeekday,
   shiftDate,
-} from "./modules/date-utils.js?v=66";
+} from "./modules/date-utils.js?v=67";
 import {
   emptyState,
   MAX_PERIOD_COUNT,
@@ -39,15 +39,15 @@ import {
   shouldShowTaskInPast,
   shouldShowTaskInToday,
   getLapProgress,
-} from "./modules/state-model.js?v=66";
+} from "./modules/state-model.js?v=67";
 import {
   commitStudyRecordChanges,
   getStudyRecordDocuments,
   hydrateStudyRecords,
   syncStudyRecordDocuments,
   stripStudyRecords,
-} from "./modules/study-records.js?v=66";
-import { getDurationSeconds } from "./modules/study-time.js?v=66";
+} from "./modules/study-records.js?v=67";
+import { getDurationSeconds } from "./modules/study-time.js?v=67";
 import {
   addTaskActual,
   addTaskStudyTime,
@@ -65,7 +65,7 @@ import {
   reconcileMinimumCompletions,
   syncTaskProgress,
   uncompleteIfBelowMinimum,
-} from "./modules/record-logic.js?v=66";
+} from "./modules/record-logic.js?v=67";
 import {
   TUTORIAL_COLOR_LEGEND,
   TUTORIAL_FAQS,
@@ -89,10 +89,10 @@ import {
   tutorialNoTargetNote,
   tutorialSnapshot,
   tutorialStepIndexAfterRecord,
-} from "./modules/tutorial.js?v=66";
-import { hasAdminRole } from "./modules/admin-access.js?v=66";
-import { APP_VERSION, decideVersionAction } from "./modules/app-version.js?v=66";
-import { buildGoogleCalendarUrl } from "./modules/google-calendar.js?v=66";
+} from "./modules/tutorial.js?v=67";
+import { hasAdminRole } from "./modules/admin-access.js?v=67";
+import { APP_VERSION, decideVersionAction } from "./modules/app-version.js?v=67";
+import { buildGoogleCalendarUrl } from "./modules/google-calendar.js?v=67";
 import {
   compareGoalsByDeadlineAndSubject,
   compareTasksByDeadlineAndSubject,
@@ -105,7 +105,7 @@ import {
   getEventTypeLabel,
   getSubjectOrder,
   studyHeatLevel,
-} from "./modules/format.js?v=66";
+} from "./modules/format.js?v=67";
 import {
   createSchedulePool,
   findSchedulePool,
@@ -115,7 +115,7 @@ import {
   hasScheduleTaskToday,
   isScheduleComplete,
   moveDueSchedulesToPools,
-} from "./modules/schedule-logic.js?v=66";
+} from "./modules/schedule-logic.js?v=67";
 import {
   canReturnTaskToPool,
   classifyPastTasks,
@@ -126,7 +126,17 @@ import {
   selectPastPools,
   selectPastQuizSchedules,
   selectPastSubmittedSchedules,
-} from "./modules/placement.js?v=66";
+} from "./modules/placement.js?v=67";
+import {
+  applyReturnPoolToSource,
+  applyReturnTaskToPool,
+  canOpenReturnTaskDialog,
+  canReturnPoolToSource,
+  carryOverdueTasks,
+  getPoolRemaining,
+  resolveReturnTaskPool,
+  selectCarryOverdueTasks,
+} from "./modules/pool-operations.js?v=67";
 
 const LEGACY_STORAGE_KEY = "study-agile-state-v1";
 const STORAGE_KEY_PREFIX = "study-agile-state-v1:";
@@ -2495,7 +2505,7 @@ function renderPools() {
 }
 
 function renderPoolCard(pool) {
-  const remaining = Math.max(0, pool.target - pool.completed);
+  const remaining = getPoolRemaining(pool);
   const percent = pool.target ? Math.min(100, Math.round(pool.completed / pool.target * 100)) : 0;
   const active = pool.status === "active";
   const returnDestination = getPoolReturnDestination(pool, state);
@@ -4141,11 +4151,7 @@ elements.completeDialog.addEventListener("close", () => {
 });
 
 function openCarryOverdueDialog(taskIds, { includeClosed = false } = {}) {
-  const overdueTasks = state.tasks.filter((task) =>
-    !task.completed
-    && (includeClosed || task.status !== "closed")
-    && task.date < today
-    && (!taskIds || taskIds.includes(task.id)));
+  const overdueTasks = selectCarryOverdueTasks(state.tasks, today, { taskIds, includeClosed });
   if (!overdueTasks.length) return;
 
   const list = document.querySelector("#carry-overdue-list");
@@ -4171,20 +4177,6 @@ function openCarryOverdueDialog(taskIds, { includeClosed = false } = {}) {
   openDialog(elements.carryOverdueDialog);
 }
 
-function archiveTaskRecord(task) {
-  task.studyLogs ||= [];
-  const loggedAmount = task.studyLogs.reduce((total, log) => total + Number(log.amount || 0), 0);
-  const legacyAmount = Math.max(0, Number(task.actual || 0) - loggedAmount);
-  if ((task.studySeconds || 0) > 0 || legacyAmount > 0) {
-    task.studyLogs.push({
-      date: task.date,
-      seconds: task.studySeconds || 0,
-      amount: legacyAmount,
-    });
-  }
-  task.studySeconds = 0;
-}
-
 function carryOverdueTasksToToday() {
   const form = document.querySelector("#carry-overdue-form");
   const inputs = [...form.querySelectorAll("[data-carry-task]")];
@@ -4198,48 +4190,12 @@ function carryOverdueTasksToToday() {
     }
   }
 
-  inputs.forEach((input) => {
-    const task = state.tasks.find((item) => item.id === input.dataset.carryTask);
-    if (!task || task.completed || (task.status === "closed" && input.dataset.carryClosed !== "true") || task.date >= today) return;
-    if (state.studyTimer?.taskId === task.id) {
-      addRunningTimeToTask(state.studyTimer, Date.now());
-      state.studyTimer = null;
-    }
-    archiveTaskRecord(task);
-    const carryAmount = Number(input.value);
-    const memo = form.querySelector(`[data-carry-memo="${CSS.escape(input.dataset.carryTask)}"]`)?.value.trim() || "";
-    task.status = "closed";
-    task.carriedToDate = today;
-    const existingTodayTask = state.tasks.find((item) =>
-      item.id !== task.id
-      && item.date === today
-      && !item.completed
-      && item.status !== "closed"
-      && (task.poolId ? item.poolId === task.poolId : task.quizId && item.quizId === task.quizId));
-
-    if (existingTodayTask) {
-      existingTodayTask.status = "active";
-      existingTodayTask.memo = [existingTodayTask.memo, memo].filter((value, index, values) => value && values.indexOf(value) === index).join("\n");
-      existingTodayTask.studyLogs ||= [];
-      existingTodayTask.studyLogs.push({ date: today, seconds: 0, amount: carryAmount });
-      existingTodayTask.actual = (existingTodayTask.actual || 0) + carryAmount;
-      return;
-    }
-
-    state.tasks.push({
-      ...task,
-      id: createId(),
-      date: today,
-      minimum: 0,
-      actual: 0,
-      studySeconds: 0,
-      studyLogs: [],
-      completed: false,
-      status: "active",
-      carriedToDate: "",
-      memo,
-    });
-  });
+  carryOverdueTasks(state, inputs.map((input) => ({
+    taskId: input.dataset.carryTask,
+    amount: Number(input.value),
+    memo: form.querySelector(`[data-carry-memo="${CSS.escape(input.dataset.carryTask)}"]`)?.value.trim() || "",
+    includeClosed: input.dataset.carryClosed === "true",
+  })), today, { createId });
   saveStateAndClose(elements.carryOverdueDialog, form);
 }
 
@@ -4251,7 +4207,7 @@ document.querySelector("#carry-overdue-form").addEventListener("submit", (event)
 function carryPool(poolId) {
   const pool = state.pools.find((item) => item.id === poolId);
   if (!pool || pool.status !== "active") return;
-  const remaining = Math.max(0, pool.target - pool.completed);
+  const remaining = getPoolRemaining(pool);
   if (!remaining) return;
   const form = elements.carryPoolDialog.querySelector("form");
   openDialog(elements.carryPoolDialog);
@@ -4268,7 +4224,7 @@ document.querySelector("#carry-pool-form").addEventListener("submit", (event) =>
     showError(form, "繰り越す週間プールが見つかりません。");
     return;
   }
-  const remaining = Math.max(0, pool.target - pool.completed);
+  const remaining = getPoolRemaining(pool);
   if (!remaining) {
     showError(form, "繰り越せる残り量がありません。");
     return;
@@ -4435,22 +4391,7 @@ function openRecordDetails(title, details, actionHtml = "") {
 
 function returnTaskToPool(taskId) {
   const task = state.tasks.find((item) => item.id === taskId);
-  if (!task || hasTaskProgress(task, state.studyTimer)) return;
-  const pool = task.poolId ? state.pools.find((item) => item.id === task.poolId) : null;
-  const schedule = !pool && (task.quizId || task.sourceGoalId)
-    ? getScheduledQuizzes(state).find((item) => task.sourceGoalId
-      ? item.sourceGoalId === task.sourceGoalId
-      : item.id === task.quizId)
-    : null;
-  if (task.poolId) {
-    if (!pool || pool.status !== "active") return;
-  } else if (task.quizId || task.sourceGoalId) {
-    if (!schedule) return;
-    const schedulePool = findSchedulePool(state, schedule);
-    if (schedulePool && schedulePool.status !== "active") return;
-  } else {
-    return;
-  }
+  if (!canOpenReturnTaskDialog(state, task)) return;
   const form = elements.returnTaskDialog.querySelector("form");
   openDialog(elements.returnTaskDialog);
   form.elements.taskId.value = task.id;
@@ -4463,61 +4404,33 @@ document.querySelector("#return-task-form").addEventListener("submit", (event) =
   const form = event.currentTarget;
   if (!form.reportValidity()) return;
   const task = state.tasks.find((item) => item.id === form.elements.taskId.value);
-  if (!task || hasTaskProgress(task, state.studyTimer)) {
-    showError(form, "実績や勉強記録のあるタスクは週間プールへ戻せません。");
+  const { pool, error } = resolveReturnTaskPool(state, task, { createId, goalProgress });
+  if (error) {
+    const messages = {
+      "task-progress": "実績や勉強記録のあるタスクは週間プールへ戻せません。",
+      "schedule-not-found": "戻し先の予定が見つかりません。",
+      "schedule-pool-closed": "戻し先の週間プールが終了しています。",
+      "pool-create-failed": "週間プールを作成できませんでした。",
+      "pool-not-found": "戻し先の週間プールが見つかりません。",
+    };
+    showError(form, messages[error]);
     return;
   }
-  let pool = task.poolId ? state.pools.find((item) => item.id === task.poolId) : null;
-  if (pool && pool.status !== "active") {
-    showError(form, "戻し先の週間プールが見つかりません。");
-    return;
-  }
-  if (!pool && (task.quizId || task.sourceGoalId)) {
-    const schedule = getScheduledQuizzes(state).find((item) => task.sourceGoalId
-      ? item.sourceGoalId === task.sourceGoalId
-      : item.id === task.quizId);
-    if (!schedule) {
-      showError(form, "戻し先の予定が見つかりません。");
-      return;
-    }
-    pool = findSchedulePool(state, schedule);
-    if (pool && pool.status !== "active") {
-      showError(form, "戻し先の週間プールが終了しています。");
-      return;
-    }
-    if (!pool) {
-      if (!createSchedulePool(state, schedule, { createId, goalProgress })) {
-        showError(form, "週間プールを作成できませんでした。");
-        return;
-      }
-      pool = findSchedulePool(state, schedule);
-    }
-  }
-  if (!pool) {
-    showError(form, "戻し先の週間プールが見つかりません。");
-    return;
-  }
-  pool.memo = form.elements.memo.value.trim();
-  if (state.studyTimer?.taskId === task.id) state.studyTimer = null;
-  state.tasks = state.tasks.filter((item) => item.id !== task.id);
+  applyReturnTaskToPool(state, task, pool, form.elements.memo.value.trim());
   saveStateAndClose(elements.returnTaskDialog, form);
 });
 
 function returnPoolToSource(poolId) {
-  const pool = state.pools.find((item) => item.id === poolId);
-  const returnDestination = pool && getPoolReturnDestination(pool, state);
-  if (!pool || pool.status !== "active" || !returnDestination) return;
-  const poolTasks = state.tasks.filter((task) => task.poolId === pool.id);
-  if (Number(pool.completed || 0) > 0 || poolTasks.some((task) => hasTaskProgress(task, state.studyTimer))) return;
+  const result = canReturnPoolToSource(state, poolId);
+  if (!result) return;
+  const { pool, returnDestination } = result;
   void showAppConfirm({
     title: "週間プールを戻す",
     message: `「${pool.title}」を週間プールから${returnDestination}へ戻します。関連する実績のないToDoも削除します。`,
     confirmLabel: "戻す",
   }).then((confirmed) => {
     if (!confirmed) return;
-    if (poolTasks.some((task) => task.id === state.studyTimer?.taskId)) state.studyTimer = null;
-    state.tasks = state.tasks.filter((task) => task.poolId !== pool.id);
-    state.pools = state.pools.filter((item) => item.id !== pool.id);
+    applyReturnPoolToSource(state, pool.id);
     saveState();
   });
 }

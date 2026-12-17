@@ -2,7 +2,7 @@
 // index.html / admin.html の <meta name="app-version">、各ファイル参照の
 // ?v= クエリ、sw.js の CACHE_NAME（study-agile-v<番号>）と一致させる。
 // 一致は tests/app-version.test.js が検証するので、上げ忘れるとテストが落ちる。
-export const APP_VERSION = "66";
+export const APP_VERSION = "67";
 
 export const MAX_VERSION_RELOADS = 1;
 

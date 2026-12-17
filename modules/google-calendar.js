@@ -1,7 +1,7 @@
 // Googleカレンダーの予定作成画面を、入力済みの状態で開くURLを作る。
 // API連携はせず、登録するかどうかは開いた先でユーザーが決める。
 
-import { shiftDate} from "./date-utils.js?v=66";
+import { shiftDate} from "./date-utils.js?v=67";
 
 export const STUDY_PLANNER_URL = "https://moon-mist011.github.io/study-planner/";
 
