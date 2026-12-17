@@ -1,7 +1,7 @@
 // Googleカレンダーの予定作成画面を、入力済みの状態で開くURLを作る。
 // API連携はせず、登録するかどうかは開いた先でユーザーが決める。
 
-import { shiftDate} from "./date-utils.js?v=61";
+import { shiftDate} from "./date-utils.js?v=62";
 
 export const STUDY_PLANNER_URL = "https://moon-mist011.github.io/study-planner/";
 
@@ -24,9 +24,17 @@ export function buildGoogleCalendarUrl(schedule, { appUrl = STUDY_PLANNER_URL} =
 if (!schedule ||!DATE_PATTERN.test(schedule.date || "")) return null;
 const isSubmission = schedule.kind === "submission";
 const kindLabel = isSubmission? "提出物": "小テスト";
-const title = String(schedule.title || "").trim()
-|| String(schedule.subject || "").trim()
-|| kindLabel;
+const subject = String(schedule.subject || "").trim();
+const title = String(schedule.title || "").trim();
+// タイトルは「【科目名】タイトル【小テスト/提出物】」形式。
+// 科目名が無ければ【科目名】を省き、タイトルが無い・科目名と同一なら
+// タイトル部分を省く（【数学】数学【小テスト】のような重複を避ける）。
+// どちらも無ければ【小テスト】/【提出物】のみにする。
+const calendarTitle = [
+subject? `【${subject}】`: "",
+title && title!== subject? title: "",
+`【${kindLabel}】`,
+].join("");
 
 const details = [];
 if (schedule.subject) details.push(`科目: ${schedule.subject}`);
@@ -45,7 +53,7 @@ details.push("", `Study Planner: ${appUrl}`);
 
 const params = new URLSearchParams({
 action: "TEMPLATE",
-text: `${title}`,
+text: calendarTitle,
 // 終日予定は終了日が排他的なので翌日を指定する。
 dates: `${compactDate(schedule.date)}/${compactDate(shiftDate(schedule.date, 1))}`,
 details: details.join("\n"),
