@@ -1,6 +1,6 @@
-import { firebaseConfig } from "./firebase-config.js?v=63";
-import { initializeAnalytics } from "./modules/analytics.js?v=63";
-import { deleteFirestoreAccountData } from "./modules/account-data.js?v=63";
+import { firebaseConfig } from "./firebase-config.js?v=64";
+import { initializeAnalytics } from "./modules/analytics.js?v=64";
+import { deleteFirestoreAccountData } from "./modules/account-data.js?v=64";
 import {
   addMonths,
   dateKey,
@@ -10,7 +10,7 @@ import {
   getWeekStart,
   getWeekday,
   shiftDate,
-} from "./modules/date-utils.js?v=63";
+} from "./modules/date-utils.js?v=64";
 import {
   emptyState,
   MAX_PERIOD_COUNT,
@@ -39,15 +39,33 @@ import {
   shouldShowTaskInPast,
   shouldShowTaskInToday,
   getLapProgress,
-} from "./modules/state-model.js?v=63";
+} from "./modules/state-model.js?v=64";
 import {
   commitStudyRecordChanges,
   getStudyRecordDocuments,
   hydrateStudyRecords,
   syncStudyRecordDocuments,
   stripStudyRecords,
-} from "./modules/study-records.js?v=63";
-import { getDurationSeconds } from "./modules/study-time.js?v=63";
+} from "./modules/study-records.js?v=64";
+import { getDurationSeconds } from "./modules/study-time.js?v=64";
+import {
+  addTaskActual,
+  addTaskStudyTime,
+  commitTaskRecord,
+  completeAchievedPastTasks,
+  distributeTotal,
+  getStudyRecordGroup,
+  getStudySecondsForDate,
+  getStudyTaskGroupKey,
+  getTaskPool,
+  getTaskStudyRecordOnDate,
+  getTaskStudySeconds,
+  getTaskStudySecondsOnDate,
+  hasRecordedAmountForDate,
+  reconcileMinimumCompletions,
+  syncTaskProgress,
+  uncompleteIfBelowMinimum,
+} from "./modules/record-logic.js?v=64";
 import {
   TUTORIAL_COLOR_LEGEND,
   TUTORIAL_FAQS,
@@ -71,10 +89,10 @@ import {
   tutorialNoTargetNote,
   tutorialSnapshot,
   tutorialStepIndexAfterRecord,
-} from "./modules/tutorial.js?v=63";
-import { hasAdminRole } from "./modules/admin-access.js?v=63";
-import { APP_VERSION, decideVersionAction } from "./modules/app-version.js?v=63";
-import { buildGoogleCalendarUrl } from "./modules/google-calendar.js?v=63";
+} from "./modules/tutorial.js?v=64";
+import { hasAdminRole } from "./modules/admin-access.js?v=64";
+import { APP_VERSION, decideVersionAction } from "./modules/app-version.js?v=64";
+import { buildGoogleCalendarUrl } from "./modules/google-calendar.js?v=64";
 import {
   compareGoalsByDeadlineAndSubject,
   compareTasksByDeadlineAndSubject,
@@ -87,7 +105,7 @@ import {
   getEventTypeLabel,
   getSubjectOrder,
   studyHeatLevel,
-} from "./modules/format.js?v=63";
+} from "./modules/format.js?v=64";
 
 const LEGACY_STORAGE_KEY = "study-agile-state-v1";
 const STORAGE_KEY_PREFIX = "study-agile-state-v1:";
@@ -928,7 +946,7 @@ async function loadUserState(user) {
       shouldSeedCloud = true;
     }
     taskProgressReconciled = state.pools.reduce(
-      (changed, pool) => syncTaskProgress(pool.id) || changed,
+      (changed, pool) => syncTaskProgress(state, pool.id) || changed,
       taskProgressReconciled,
     );
     taskProgressReconciled = reconcileInPeriodStatuses(state.pools, state.tasks, today) || taskProgressReconciled;
@@ -983,7 +1001,7 @@ async function loadUserState(user) {
   setAuthMessage("同期済み");
   const schedulesMoved = moveDueSchedulesToPools();
   const pastTasksCompleted = completeAchievedPastTasks();
-  const minimumCompletionsReconciled = reconcileMinimumCompletions();
+  const minimumCompletionsReconciled = reconcileMinimumCompletions(state, today);
   if (schedulesMoved || taskProgressReconciled || pastTasksCompleted || minimumCompletionsReconciled) saveState();
   else render();
   maybeOfferTutorial();
@@ -1031,7 +1049,7 @@ function handleAuthStateChange(user) {
       authInitializing = false;
       const schedulesMoved = moveDueSchedulesToPools();
       const pastTasksCompleted = completeAchievedPastTasks();
-      const minimumCompletionsReconciled = reconcileMinimumCompletions();
+      const minimumCompletionsReconciled = reconcileMinimumCompletions(state, today);
       if (schedulesMoved || pastTasksCompleted || minimumCompletionsReconciled) saveState();
       else render();
       maybeOfferTutorial();
@@ -1047,7 +1065,7 @@ function handleAuthStateChange(user) {
       setAuthMessage("ゲスト利用中・このブラウザに保存");
       const schedulesMoved = moveDueSchedulesToPools();
       const pastTasksCompleted = completeAchievedPastTasks();
-      const minimumCompletionsReconciled = reconcileMinimumCompletions();
+      const minimumCompletionsReconciled = reconcileMinimumCompletions(state, today);
       if (schedulesMoved || pastTasksCompleted || minimumCompletionsReconciled) saveState();
       else render();
       maybeOfferTutorial();
@@ -1297,7 +1315,7 @@ elements.guestSignInButton.addEventListener("click", () => {
     setAuthMessage("ゲスト利用中・このブラウザに保存");
     const schedulesMoved = moveDueSchedulesToPools();
     const pastTasksCompleted = completeAchievedPastTasks();
-    const minimumCompletionsReconciled = reconcileMinimumCompletions();
+    const minimumCompletionsReconciled = reconcileMinimumCompletions(state, today);
     if (schedulesMoved || pastTasksCompleted || minimumCompletionsReconciled) saveState();
     else render();
     maybeOfferTutorial();
@@ -1535,39 +1553,10 @@ function getRecordingElapsedSeconds() {
   return timer.elapsedSeconds + Math.max(0, runningSeconds);
 }
 
-function getTaskStudySeconds(task) {
-  const activeSeconds = state.studyTimer?.taskId === task.id && state.studyTimer.startedAt
-    ? Math.max(0, Math.floor((Date.now() - state.studyTimer.startedAt) / 1000))
-    : 0;
-  const loggedSeconds = (task.studyLogs || []).reduce((total, log) => total + log.seconds, 0);
-  return (task.studySeconds || 0) + loggedSeconds + activeSeconds;
-}
-
-function getTaskStudySecondsOnDate(task, date) {
-  const taskDateSeconds = task.date === date ? (task.studySeconds || 0) : 0;
-  const activeSeconds = (task.dailyTodo || task.date === date)
-    && state.studyTimer?.taskId === task.id && state.studyTimer.startedAt
-    ? Math.max(0, Math.floor((Date.now() - state.studyTimer.startedAt) / 1000))
-    : 0;
-  const loggedSeconds = (task.studyLogs || [])
-    .filter((log) => log.date === date)
-    .reduce((total, log) => total + log.seconds, 0);
-  return taskDateSeconds + activeSeconds + loggedSeconds;
-}
-
-function getStudySecondsForDate(date) {
-  return state.tasks
-    .reduce((total, task) => total + getTaskStudySecondsOnDate(task, date), 0);
-}
-
 function getFilteredStudySecondsForDate(date, subjectSection = "calendar") {
   return state.tasks
     .filter((task) => matchesSubjectFilter(subjectSection, getTaskSubject(task)))
-    .reduce((total, task) => total + getTaskStudySecondsOnDate(task, date), 0);
-}
-
-function hasRecordedAmountForDate(date) {
-  return state.tasks.some((task) => isTaskMinimumAchieved(task, getTaskStudyRecordOnDate(task, date).amount));
+    .reduce((total, task) => total + getTaskStudySecondsOnDate(task, date, state.studyTimer), 0);
 }
 
 function renderRecordingClock() {
@@ -1894,7 +1883,7 @@ function renderTaskCard(task) {
   const submission = isSubmissionTask(task, state);
   const overdueStage = getTaskOverdueStage(task, state, today);
   const isToday = task.dailyTodo || task.date === today;
-  const recorded = isToday ? getTaskStudyRecordOnDate(task, today).amount : task.actual || 0;
+  const recorded = isToday ? getTaskStudyRecordOnDate(task, today, state.studyTimer).amount : task.actual || 0;
   const completionLabel = isToday ? "今日の実施量" : "累計";
   const lapProgress = getTaskLapProgress(task);
   const lapProgressMarkup = lapProgress
@@ -1964,7 +1953,7 @@ function renderTaskCard(task) {
     <div class="task-card-summary">
       <div class="task-main">
         <button class="card-title detail-title" type="button" data-task-details="${escapeHtml(task.id)}" aria-label="${escapeHtml(title)}の詳細を表示">${escapeHtml(title)}</button>
-        <p class="task-detail">${date}${escapeHtml(subject)} ・ ${taskState} ・ 累計 ${task.actual || 0} ${escapeHtml(unit)} ・ 勉強 ${formatDuration(isToday ? getTaskStudySecondsOnDate(task, today) : getTaskStudySeconds(task))}</p>
+        <p class="task-detail">${date}${escapeHtml(subject)} ・ ${taskState} ・ 累計 ${task.actual || 0} ${escapeHtml(unit)} ・ 勉強 ${formatDuration(isToday ? getTaskStudySecondsOnDate(task, today, state.studyTimer) : getTaskStudySeconds(task, state.studyTimer))}</p>
         ${minimumMarkup}
         ${lapProgressMarkup}
       </div>
@@ -2028,7 +2017,7 @@ function scheduleEventRefresh() {
     const schedulesMoved = moveDueSchedulesToPools();
     const pastTasksCompleted = completeAchievedPastTasks();
     const statusesReconciled = reconcileInPeriodStatuses(state.pools, state.tasks, today);
-    const minimumCompletionsReconciled = reconcileMinimumCompletions();
+    const minimumCompletionsReconciled = reconcileMinimumCompletions(state, today);
     if (schedulesMoved || pastTasksCompleted || statusesReconciled || minimumCompletionsReconciled) saveState();
     else render();
     renderCalendar();
@@ -2096,7 +2085,7 @@ function createSchedulePool(schedule) {
     : task.quizId === schedule.id)).forEach((task) => {
     task.poolId = pool.id;
   });
-  syncTaskProgress(pool.id);
+  syncTaskProgress(state, pool.id);
   return true;
 }
 
@@ -2296,7 +2285,7 @@ function renderMiniCalendar() {
       }
       const isToday = date === today;
       const selected = date === miniCalendarSelectedDate;
-      const hasRecord = hasRecordedAmountForDate(date);
+      const hasRecord = hasRecordedAmountForDate(state, date);
       cells.push(`<button class="mini-calendar-cell${isToday ? " is-today" : ""}${selected ? " is-selected" : ""}${hasRecord ? " is-over-minimum" : ""}" type="button" role="gridcell" data-mini-calendar-date="${date}" aria-label="${formatDate(date, { year: "numeric", month: "long", day: "numeric", weekday: "long" })}${hasRecord ? "、実施量の記録あり" : ""}" aria-pressed="${selected}">
         <span>${Number(date.slice(-2))}</span>
       </button>`);
@@ -2379,10 +2368,10 @@ function renderCalendar() {
       const isToday = date === today;
       const selected = date === selectedCalendarDate;
       const scheduleCount = schedules.length;
-      const studySeconds = getStudySecondsForDate(date);
+      const studySeconds = getStudySecondsForDate(state, date, state.studyTimer);
       const studyMinutes = Math.floor(studySeconds / 60);
       const heatLevel = studyHeatLevel(studySeconds);
-      const hasRecord = hasRecordedAmountForDate(date);
+      const hasRecord = hasRecordedAmountForDate(state, date);
       cells.push(`<button class="calendar-cell${isToday ? " is-today" : ""}${selected ? " is-selected" : ""}${heatLevel ? ` study-level-${heatLevel}` : ""}${hasRecord ? " is-over-minimum" : ""}" type="button" role="gridcell" data-calendar-date="${date}" aria-label="${formatDate(date, { year: "numeric", month: "long", day: "numeric", weekday: "long" })}${scheduleCount ? `、予定${scheduleCount}件` : ""}${studySeconds ? `、勉強時間${formatDuration(studySeconds)}` : ""}${hasRecord ? "、実施量の記録あり" : ""}" aria-pressed="${selected}">
         <span class="calendar-day-number">${Number(date.slice(-2))}</span>
         ${quizzes.slice(0, 1).map((quiz) => `<span class="calendar-marker quiz">${escapeHtml(quiz.subject)}${quiz.period ? ` ${quiz.period}校時` : ""} ${quiz.kind === "submission" ? `提出物${quiz.title ? ` ${escapeHtml(quiz.title)}` : ""}` : "小テスト"}</span>`).join("")}
@@ -2531,7 +2520,7 @@ function renderCalendarAgenda() {
   const groupedStudyTasks = new Map();
   state.tasks.forEach((task) => {
     if (!matchesSubjectFilter("calendar", getTaskSubject(task))) return;
-    const { seconds, amount } = getTaskStudyRecordOnDate(task, date);
+    const { seconds, amount } = getTaskStudyRecordOnDate(task, date, state.studyTimer);
     if (seconds === 0 && amount === 0) return;
     const key = getStudyTaskGroupKey(task);
     const group = groupedStudyTasks.get(key) || { task, tasks: [], seconds: 0, amount: 0 };
@@ -2569,21 +2558,6 @@ function renderCalendarAgendaItems(schedules, includeScope = false) {
     const event = state.events.find((item) => item.id === quiz.eventId);
     return `<article class="agenda-item agenda-quiz"><span class="agenda-kind">${kind}</span><p>${escapeHtml(quiz.subject)}${period} ・ ${escapeHtml(quiz.title || kind)}${scope ? ` ・ ${scope}` : ""}${event ? ` ・ ${escapeHtml(event.title)}` : ""}</p></article>`;
   }).join("");
-}
-
-function getTaskStudyRecordOnDate(task, date) {
-  const logs = task.studyLogs || [];
-  const amountOnDate = logs
-    .filter((log) => log.date === date)
-    .reduce((total, log) => total + log.amount, 0);
-  return {
-    seconds: getTaskStudySecondsOnDate(task, date),
-    amount: amountOnDate,
-  };
-}
-
-function getStudyTaskGroupKey(task) {
-  return task.poolId || task.quizId || task.sourceGoalId || task.id;
 }
 
 function hasTaskProgress(task) {
@@ -2797,7 +2771,7 @@ function openMergeClosedPoolDialog(poolId) {
       error.classList.add("visible");
       return;
     }
-    if (targetPoolId) syncTaskProgress(targetPoolId);
+    if (targetPoolId) syncTaskProgress(state, targetPoolId);
     dialog.close();
     saveState();
     showToast(targetPoolId ? "週間プールを統合して削除しました。" : "週間プールを削除しました。");
@@ -2868,7 +2842,7 @@ function deleteStudyRecord(taskId, date) {
   if (!selectedTask) return;
   const groupKey = getStudyTaskGroupKey(selectedTask);
   const tasks = state.tasks.filter((task) => getStudyTaskGroupKey(task) === groupKey
-    && (getTaskStudyRecordOnDate(task, date).seconds > 0 || getTaskStudyRecordOnDate(task, date).amount > 0));
+    && (getTaskStudyRecordOnDate(task, date, state.studyTimer).seconds > 0 || getTaskStudyRecordOnDate(task, date, state.studyTimer).amount > 0));
   if (!tasks.length) return;
   if (tasks.some((task) => (task.dailyTodo || task.date === date)
     && state.studyTimer?.taskId === task.id && state.studyTimer.startedAt)) {
@@ -2900,8 +2874,8 @@ function deleteStudyRecord(taskId, date) {
       if (task.date === date) task.studySeconds = 0;
       if (amountToRemove > 0) {
         task.actual = Math.max(0, Number(task.actual || 0) - amountToRemove);
-        uncompleteIfBelowMinimum(task);
-        const pool = getTaskPool(task);
+        uncompleteIfBelowMinimum(task, today);
+        const pool = getTaskPool(state, task);
         if (pool) affectedPoolIds.add(pool.id);
       }
       if (state.studyTimer?.taskId === task.id && !state.studyTimer.startedAt) {
@@ -2909,7 +2883,7 @@ function deleteStudyRecord(taskId, date) {
         state.studyTimer.hasStarted = false;
       }
     });
-    affectedPoolIds.forEach(syncTaskProgress);
+    affectedPoolIds.forEach((poolId) => syncTaskProgress(state, poolId));
     saveState();
     showToast("勉強記録を削除しました。");
   });
@@ -3211,7 +3185,7 @@ document.addEventListener("click", (event) => {
     const form = elements.completeDialog.querySelector("form");
     openDialog(elements.completeDialog);
     form.elements.taskId.value = task.id;
-    const recordedToday = getTaskStudyRecordOnDate(task, today).amount;
+    const recordedToday = getTaskStudyRecordOnDate(task, today, state.studyTimer).amount;
     form.elements.actual.value = isTaskCompletedOnDate(task, today) ? 0 : 0;
     form.elements.memo.value = task.memo || "";
     form.elements.hours.value = "0";
@@ -3702,7 +3676,7 @@ document.addEventListener("click", (event) => {
     const form = document.querySelector("#complete-form");
     openDialog(elements.completeDialog);
     form.elements.taskId.value = task.id;
-    const recordedToday = task.dailyTodo ? getTaskStudyRecordOnDate(task, today).amount : task.actual || 0;
+    const recordedToday = task.dailyTodo ? getTaskStudyRecordOnDate(task, today, state.studyTimer).amount : task.actual || 0;
     form.elements.actual.value = 0;
     form.elements.memo.value = task.memo || "";
     form.elements.hours.value = "0";
@@ -3724,7 +3698,7 @@ document.addEventListener("click", (event) => {
     }
     if (!task.dailyTodo) {
       const targetDate = task.date || today;
-      const recordedOnTargetDate = getTaskStudyRecordOnDate(task, targetDate).amount;
+      const recordedOnTargetDate = getTaskStudyRecordOnDate(task, targetDate, state.studyTimer).amount;
       if (recordedOnTargetDate < Number(task.minimum || 0)) return;
     }
     task.completed = true;
@@ -4208,31 +4182,31 @@ document.querySelector("#complete-form").addEventListener("submit", (event) => {
   }
   task.memo = form.elements.memo.value.trim();
   if (completedToday) {
-    addTaskActual(task, actual);
+    addTaskActual(state, task, actual);
     if (actual > 0) {
       task.studyLogs ||= [];
       task.studyLogs.push({ date: task.date || today, seconds: 0, amount: actual });
     }
-    uncompleteIfBelowMinimum(task);
-    if (studySeconds > 0) addTaskStudyTime(task, studySeconds);
+    uncompleteIfBelowMinimum(task, today);
+    if (studySeconds > 0) addTaskStudyTime(task, studySeconds, today);
     recordingEndTaskId = null;
     saveStateAndClose(elements.completeDialog, form);
     return;
   }
   if (task.dailyTodo) {
     task.memo = form.elements.memo.value.trim();
-    commitTaskRecord(task.id, actual);
-    if (studySeconds > 0) addTaskStudyTime(task, studySeconds);
+    commitTaskRecord(state, task.id, actual, today);
+    if (studySeconds > 0) addTaskStudyTime(task, studySeconds, today);
     recordingEndTaskId = null;
     saveStateAndClose(elements.completeDialog, form);
     return;
   }
   const targetDate = task.date || today;
-  const beforeAmount = getTaskStudyRecordOnDate(task, targetDate).amount;
-  commitTaskRecord(task.id, actual);
-  if (studySeconds > 0) addTaskStudyTime(task, studySeconds);
+  const beforeAmount = getTaskStudyRecordOnDate(task, targetDate, state.studyTimer).amount;
+  commitTaskRecord(state, task.id, actual, today);
+  if (studySeconds > 0) addTaskStudyTime(task, studySeconds, today);
   recordingEndTaskId = null;
-  const afterAmount = getTaskStudyRecordOnDate(task, targetDate).amount;
+  const afterAmount = getTaskStudyRecordOnDate(task, targetDate, state.studyTimer).amount;
   if (saveStateAndClose(elements.completeDialog, form)
     && didReachMinimum(task, beforeAmount, afterAmount)) {
     promptMinimumCompletion(task);
@@ -4253,11 +4227,11 @@ document.querySelector("#study-log-form").addEventListener("submit", (event) => 
     showError(form, "タスクを選択し、勉強時間または実施量を1以上入力してください。");
     return;
   }
-  const beforeAmount = getTaskStudyRecordOnDate(task, selectedCalendarDate).amount;
+  const beforeAmount = getTaskStudyRecordOnDate(task, selectedCalendarDate, state.studyTimer).amount;
   task.studyLogs ||= [];
   task.studyLogs.push({ date: selectedCalendarDate, seconds, amount });
-  if (amount > 0) addTaskActual(task, amount);
-  const afterAmount = getTaskStudyRecordOnDate(task, selectedCalendarDate).amount;
+  if (amount > 0) addTaskActual(state, task, amount);
+  const afterAmount = getTaskStudyRecordOnDate(task, selectedCalendarDate, state.studyTimer).amount;
   if (saveStateAndClose(elements.studyLogDialog, form)
     && !task.dailyTodo
     && selectedCalendarDate === (task.date || today)
@@ -4265,25 +4239,6 @@ document.querySelector("#study-log-form").addEventListener("submit", (event) => 
     promptMinimumCompletion(task, selectedCalendarDate);
   }
 });
-
-function addTaskActual(task, amount) {
-  task.actual = (task.actual || 0) + amount;
-  const pool = getTaskPool(task);
-  if (pool) syncTaskProgress(pool.id);
-}
-
-function getTaskPool(task) {
-  if (task.poolId) return state.pools.find((item) => item.id === task.poolId);
-  return state.pools.find((pool) => (task.quizId && pool.sourceQuizId === task.quizId)
-    || (task.sourceGoalId && pool.sourceGoalId === task.sourceGoalId));
-}
-
-// 最低量未満に戻った場合のみ未完了へ戻す。最低量達成で自動完了にはしない。
-function uncompleteIfBelowMinimum(task) {
-  if (task.dailyTodo || !task.completed) return;
-  const targetAmount = getTaskStudyRecordOnDate(task, task.date || today).amount;
-  if (!isTaskMinimumAchieved(task, targetAmount)) task.completed = false;
-}
 
 // 記録保存で最低量に到達したときだけ、完了扱いにするか尋ねる。
 // 記録自体は保存済みで、選択は完了フラグだけを決める。
@@ -4300,79 +4255,11 @@ function promptMinimumCompletion(task, targetDate = task.date || today) {
     if (!confirmed) return;
     const current = state.tasks.find((item) => item.id === task.id);
     if (!current || current.completed || current.status === "closed") return;
-    const targetAmount = getTaskStudyRecordOnDate(current, targetDate).amount;
+    const targetAmount = getTaskStudyRecordOnDate(current, targetDate, state.studyTimer).amount;
     if (!isTaskMinimumAchieved(current, targetAmount)) return;
     current.completed = true;
     saveState();
   });
-}
-
-function reconcileMinimumCompletions() {
-  let changed = false;
-  state.tasks.forEach((task) => {
-    if (task.dailyTodo) return;
-    if (!task.completed) return;
-    const targetDate = task.date || today;
-    const todayAmount = getTaskStudyRecordOnDate(task, targetDate).amount;
-    if (!isTaskMinimumAchieved(task, todayAmount)) {
-      task.completed = false;
-      changed = true;
-    }
-  });
-  state.pools.forEach((pool) => syncTaskProgress(pool.id));
-  return changed;
-}
-
-function syncTaskProgress(poolId) {
-  const pool = state.pools.find((item) => item.id === poolId);
-  if (!pool) return false;
-  const goal = state.goals.find((item) => item.id === pool.goalId);
-  const relatedPools = goal
-    ? state.pools.filter((item) => item.goalId === goal.id)
-    : [pool];
-  let changed = false;
-  relatedPools.forEach((item) => {
-    const completed = state.tasks
-      .filter((task) => task.poolId === item.id || (!task.poolId && (
-        (item.sourceQuizId && task.quizId === item.sourceQuizId)
-        || (item.sourceGoalId && task.sourceGoalId === item.sourceGoalId)
-      )))
-      .reduce((total, task) => total + Number(task.actual || 0), 0);
-    if (item.completed !== completed) changed = true;
-    item.completed = completed;
-  });
-  if (goal) {
-    const goalCompleted = relatedPools
-      .reduce((total, item) => total + Number(item.completed || 0), 0);
-    const cappedGoalCompleted = Math.min(goal.total * goal.laps, goalCompleted);
-    if (goal.completed !== cappedGoalCompleted) changed = true;
-    goal.completed = cappedGoalCompleted;
-  }
-  return changed;
-}
-
-function commitTaskRecord(taskId, amount) {
-  const task = state.tasks.find((item) => item.id === taskId);
-  if (!task || task.status === "closed") return;
-  addTaskActual(task, amount);
-  if (amount > 0) {
-    task.studyLogs ||= [];
-    task.studyLogs.push({ date: task.date || today, seconds: 0, amount });
-  }
-  uncompleteIfBelowMinimum(task);
-}
-
-function addTaskStudyTime(task, seconds) {
-  task.studyLogs ||= [];
-  task.studyLogs.push({
-    date: task.dailyTodo ? today : task.date,
-    seconds,
-    amount: 0,
-  });
-}
-
-function completeAchievedPastTasks() {
-  return false;
 }
 
 elements.completeDialog.addEventListener("close", () => {
@@ -4539,7 +4426,7 @@ function openTaskDetails(task) {
     .filter((log) => log.seconds > 0 || log.amount > 0)
     .map((log) =>
       `${formatDetailDate(log.date)}：勉強 ${formatDetailDuration(log.seconds)}${log.amount > 0 ? `、実施量 ${log.amount} ${unit}` : ""}`.trim());
-  const todayRecordAmount = getTaskStudyRecordOnDate(task, today).amount;
+  const todayRecordAmount = getTaskStudyRecordOnDate(task, today, state.studyTimer).amount;
   const hasTodayAmountLog = (task.studyLogs || []).some((log) => log.date === today && log.amount > 0);
   if (todayRecordAmount > 0 && !hasTodayAmountLog) {
     studyLogs.push(`${formatDetailDate(today)}：実施量 ${todayRecordAmount} ${unit}`);
@@ -4549,12 +4436,12 @@ function openTaskDetails(task) {
     { label: "科目", value: pool?.subject || task.subject || "" },
     { label: "取り組む日", value: formatDetailDate(task.date) },
     { label: "状態", value: status },
-    { label: "今日の実施量", value: `${getTaskStudyRecordOnDate(task, today).amount} ${unit}`.trim() },
+    { label: "今日の実施量", value: `${getTaskStudyRecordOnDate(task, today, state.studyTimer).amount} ${unit}`.trim() },
     { label: "累計実施量", value: `${recorded} ${unit}`.trim() },
   ];
   if (!task.dailyTodo && Number(task.minimum || 0) > 0) {
     // 最低量判定と同じく、対象日（task.date）の記録量を基準にする。
-    const targetAmount = getTaskStudyRecordOnDate(task, task.date || today).amount;
+    const targetAmount = getTaskStudyRecordOnDate(task, task.date || today, state.studyTimer).amount;
     const remaining = Math.max(0, Number(task.minimum) - targetAmount);
     details.push(
       { label: "最低量", value: `${task.minimum} ${unit}`.trim() },
@@ -4566,7 +4453,7 @@ function openTaskDetails(task) {
   if (scope) details.push({ label: "範囲", value: `${scope}${scopeUnit ? `（${scopeUnit}）` : ""}` });
   if (pool?.goalTitle) details.push({ label: "長期計画", value: pool.goalTitle });
   details.push(
-    { label: "勉強時間", value: formatDetailDuration(getTaskStudySeconds(task)) },
+    { label: "勉強時間", value: formatDetailDuration(getTaskStudySeconds(task, state.studyTimer)) },
   );
   if (studyLogs.length) details.push({ label: "勉強記録の内訳", value: studyLogs.join("\n") });
   openRecordDetails("タスクの詳細", details);
@@ -4978,7 +4865,7 @@ initializeAnalytics({
   getAllSubjects,
   getTaskSubject,
   getTaskEventId,
-  getTaskStudyRecordOnDate,
+  getTaskStudyRecordOnDate: (task, date) => getTaskStudyRecordOnDate(task, date, state.studyTimer),
   getStudyTaskGroupKey,
   formatDate,
   formatDuration,
@@ -5016,28 +4903,6 @@ recordEditDialog.innerHTML = `
 document.body.append(recordEditDialog);
 let editingRecord = null;
 
-function getStudyRecordGroup(taskId, date) {
-  const selected = state.tasks.find((task) => task.id === taskId);
-  if (!selected) return [];
-  const key = getStudyTaskGroupKey(selected);
-  return state.tasks
-    .filter((task) => getStudyTaskGroupKey(task) === key)
-    .map((task) => ({ task, ...getTaskStudyRecordOnDate(task, date) }))
-    .filter((item) => item.seconds > 0 || item.amount > 0);
-}
-
-// 増えた分は最初の記録に足し、減った分は順に差し引く
-function distributeTotal(values, newTotal) {
-  let difference = newTotal - values.reduce((total, value) => total + value, 0);
-  return values.map((value, index) => {
-    if (difference > 0 && index === 0) return value + difference;
-    if (difference >= 0) return value;
-    const reduction = Math.min(value, -difference);
-    difference += reduction;
-    return value - reduction;
-  });
-}
-
 document.addEventListener("click", (event) => {
   const todayRecordButton = event.target.closest("[data-edit-today-record]");
   if (todayRecordButton) {
@@ -5045,7 +4910,7 @@ document.addEventListener("click", (event) => {
     const task = state.tasks.find((item) => item.id === taskId);
     if (!task) return;
     const date = today;
-    const group = getStudyRecordGroup(taskId, date);
+    const group = getStudyRecordGroup(state, taskId, date, state.studyTimer);
     if (!group.length) {
       showToast("このタスクには今日の編集可能な実績がありません。");
       return;
@@ -5071,7 +4936,7 @@ document.addEventListener("click", (event) => {
   if (!button) return;
   const taskId = button.dataset.editStudyRecord;
   const date = selectedCalendarDate;
-  const group = getStudyRecordGroup(taskId, date);
+  const group = getStudyRecordGroup(state, taskId, date, state.studyTimer);
   if (!group.length) return;
   const seconds = group.reduce((total, item) => total + item.seconds, 0);
   const amount = group.reduce((total, item) => total + item.amount, 0);
@@ -5110,7 +4975,7 @@ recordEditDialog.querySelector("form").addEventListener("submit", (event) => {
     return;
   }
   const { taskId, date } = editingRecord;
-  const group = getStudyRecordGroup(taskId, date);
+  const group = getStudyRecordGroup(state, taskId, date, state.studyTimer);
   if (!group.length) {
     showError(form, "編集する記録が見つかりません。");
     return;
@@ -5134,8 +4999,8 @@ recordEditDialog.querySelector("form").addEventListener("submit", (event) => {
     if (task.date === date) task.studySeconds = 0;
     if (amount !== item.amount) {
       task.actual = Math.max(0, Number(task.actual || 0) - item.amount + amount);
-      uncompleteIfBelowMinimum(task);
-      const pool = getTaskPool(task);
+      uncompleteIfBelowMinimum(task, today);
+      const pool = getTaskPool(state, task);
       if (pool) affectedPoolIds.add(pool.id);
     }
     if (seconds !== item.seconds && task.date === date
@@ -5145,7 +5010,7 @@ recordEditDialog.querySelector("form").addEventListener("submit", (event) => {
     }
   });
 
-  affectedPoolIds.forEach(syncTaskProgress);
+  affectedPoolIds.forEach((poolId) => syncTaskProgress(state, poolId));
   if (!saveState()) {
     showError(form, "保存できませんでした。ログイン状態を確認してください。");
     return;
