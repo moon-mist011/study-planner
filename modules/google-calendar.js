@@ -1,7 +1,7 @@
 // Googleカレンダーの予定作成画面を、入力済みの状態で開くURLを作る。
 // API連携はせず、登録するかどうかは開いた先でユーザーが決める。
 
-import { shiftDate} from "./date-utils.js?v=71";
+import { shiftDate} from "./date-utils.js?v=72";
 
 export const STUDY_PLANNER_URL = "https://moon-mist011.github.io/study-planner/";
 
@@ -59,4 +59,31 @@ dates: `${compactDate(schedule.date)}/${compactDate(shiftDate(schedule.date, 1))
 details: details.join("\n"),
 });
 return `https://calendar.google.com/calendar/render?${params.toString()}`;
+}
+
+// event: { title, typeLabel, start, end, memo }
+// イベント期間を終日予定にする。タイトルはイベント名そのまま。
+// 終日予定の終了日は排他的なので、終了日の翌日を指定する
+// （単日イベントでも同様）。終了日が無ければ開始日と同日として扱う。
+export function buildEventGoogleCalendarUrl(event, { appUrl = STUDY_PLANNER_URL } = {}) {
+  if (!event || !DATE_PATTERN.test(event.start || "")) return null;
+  const end = DATE_PATTERN.test(event.end || "") ? event.end : event.start;
+  if (end < event.start) return null;
+  const title = String(event.title || "").trim() || "イベント";
+
+  const details = [];
+  if (event.typeLabel) details.push(`種類: ${event.typeLabel}`);
+  details.push(end === event.start
+    ? `日付: ${formatJapaneseDate(event.start)}`
+    : `期間: ${formatJapaneseDate(event.start)}〜${formatJapaneseDate(end)}`);
+  if (event.memo) details.push(`メモ: ${event.memo}`);
+  details.push("", `Study Planner: ${appUrl}`);
+
+  const params = new URLSearchParams({
+    action: "TEMPLATE",
+    text: title,
+    dates: `${compactDate(event.start)}/${compactDate(shiftDate(end, 1))}`,
+    details: details.join("\n"),
+  });
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
 }

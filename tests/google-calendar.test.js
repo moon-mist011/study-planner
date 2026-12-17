@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildGoogleCalendarUrl} from "../modules/google-calendar.js";
+import { buildEventGoogleCalendarUrl, buildGoogleCalendarUrl} from "../modules/google-calendar.js";
 
 function parse(url) {
 const parsed = new URL(url);
@@ -132,4 +132,67 @@ assert.equal(
 parse(buildGoogleCalendarUrl({ kind: "quiz", title: "数学", subject: "数学", date: "2026-12-20"})).text,
 "【数学】【小テスト】",
 );
+});
+
+test("builds an all-day template URL for a multi-day event", () => {
+const result = parse(buildEventGoogleCalendarUrl({
+title: "2学期期末試験",
+typeLabel: "定期試験",
+start: "2026-12-20",
+end: "2026-12-23",
+memo: "範囲は教科書全範囲",
+}));
+assert.equal(result.origin, "https://calendar.google.com");
+assert.equal(result.pathname, "/calendar/render");
+assert.equal(result.action, "TEMPLATE");
+// タイトルはイベント名そのまま。
+assert.equal(result.text, "2学期期末試験");
+// 終日予定の終了日は排他的なので、終了日の翌日を指定する。
+assert.equal(result.dates, "20261220/20261224");
+assert.match(result.details, /種類: 定期試験/);
+assert.match(result.details, /期間: 2026年12月20日〜2026年12月23日/);
+assert.match(result.details, /メモ: 範囲は教科書全範囲/);
+assert.match(result.details, /Study Planner: https:\/\/moon-mist011\.github\.io\/study-planner\//);
+});
+
+test("builds a single-day event URL with the next day as the exclusive end", () => {
+const result = parse(buildEventGoogleCalendarUrl({
+title: "模擬試験",
+typeLabel: "模擬試験",
+start: "2026-12-31",
+end: "2026-12-31",
+}));
+assert.equal(result.text, "模擬試験");
+// 年をまたいでも終了日は翌日になる。
+assert.equal(result.dates, "20261231/20270101");
+assert.match(result.details, /日付: 2026年12月31日/);
+assert.doesNotMatch(result.details, /期間:/);
+});
+
+test("treats a missing event end date as a single-day event", () => {
+const result = parse(buildEventGoogleCalendarUrl({
+title: "冬休み",
+typeLabel: "長期休暇",
+start: "2026-12-25",
+}));
+assert.equal(result.dates, "20261225/20261226");
+assert.match(result.details, /日付: 2026年12月25日/);
+});
+
+test("falls back to a generic title and omits empty event details", () => {
+const result = parse(buildEventGoogleCalendarUrl({
+title: "  ",
+start: "2026-12-20",
+end: "2026-12-20",
+}));
+assert.equal(result.text, "イベント");
+assert.doesNotMatch(result.details, /種類:/);
+assert.doesNotMatch(result.details, /メモ:/);
+});
+
+test("returns null when the event dates are missing, malformed or reversed", () => {
+assert.equal(buildEventGoogleCalendarUrl({ title: "期末試験" }), null);
+assert.equal(buildEventGoogleCalendarUrl({ title: "期末試験", start: "2026/12/20", end: "2026-12-23" }), null);
+assert.equal(buildEventGoogleCalendarUrl({ title: "期末試験", start: "2026-12-23", end: "2026-12-20" }), null);
+assert.equal(buildEventGoogleCalendarUrl(null), null);
 });
