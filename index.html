@@ -3,12 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="app-version" content="60" />
+    <meta name="app-version" content="61" />
     <meta name="theme-color" content="#f2f4f7" />
     <meta name="description" content="今日やる分だけ決める、柔軟な受験勉強プランナー。" />
     <link rel="manifest" href="./manifest.json" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="./styles.css?v=60" />
+    <link rel="stylesheet" href="./styles.css?v=61" />
     <title>Study Planner</title>
   </head>
   <body>
@@ -525,7 +525,7 @@
           </select>
         </label>
         <p class="form-error" aria-live="polite"></p>
-        <div class="modal-actions"><button class="button button-quiet" type="button" data-close-dialog>キャンセル</button><button class="button button-primary" type="submit">予定を保存</button></div>
+        <div class="modal-actions"><button class="button button-quiet" type="button" data-close-dialog>キャンセル</button><button class="button button-secondary" type="submit" data-quiz-save-calendar title="保存した上で、Googleカレンダーの予定作成画面を開きます">保存してカレンダーに追加</button><button class="button button-primary" type="submit" data-primary-submit>保存</button></div>
       </form>
     </dialog>
 
@@ -616,6 +616,7 @@
         <button class="icon-button" type="button" data-close-dialog aria-label="閉じる">×</button>
       </div>
       <dl id="task-details-content" class="record-details"></dl>
+      <div id="task-details-actions" class="modal-actions" hidden></div>
       <form id="task-details-memo-form" class="details-memo-form" hidden>
         <input type="hidden" name="taskId" />
         <label>メモ <span class="optional">(任意)</span><textarea name="memo" maxlength="2000" rows="4" placeholder="タスクについてのメモ"></textarea></label>
@@ -784,6 +785,6 @@
       </div>
     </section>
 
-    <script type="module" src="./app.js?v=60"></script>
+    <script type="module" src="./app.js?v=61"></script>
   </body>
 </html>
